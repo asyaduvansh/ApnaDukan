@@ -4,99 +4,155 @@
  * app/cart/actions.ts
  *
  * SERVER ACTIONS for the cart and checkout flow. Per CLAUDE.md, every write runs
- * on the server and totals are recomputed here from the DB — the client's job is
- * only to say WHICH products and HOW MANY.
+ * on the server and totals are recomputed here from the DB — the client only
+ * says WHICH products and HOW MANY. This file now also enforces login, the
+ * delivery-radius geofence, and online payment verification.
  *
- *   priceCartAction   - re-price a cart for display (cart + checkout screens).
- *   createAddressAction - save a delivery address (checkout form).
- *   placeOrderAction  - the real purchase: re-price, validate, write the order.
+ *   priceCartAction     - re-price a cart for display (cart + checkout).
+ *   createAddressAction - save a delivery address (geocoded for the geofence).
+ *   placeOrderAction    - the purchase: re-price, validate, geofence, COD or Razorpay.
+ *   verifyPaymentAction - mark an online order paid ONLY after verifying signature.
  */
 
 import { revalidatePath } from 'next/cache';
 
 import { priceCart, type CartItem } from '@/lib/cart';
-import { getOrCreateUserId } from '@/lib/user';
+import { requireUserId } from '@/lib/user';
+import { getCurrentUser } from '@/lib/session';
 import { createAddress, getAddressForUser } from '@/lib/addresses';
-import { createOrder, type AddressSnapshot } from '@/lib/orders';
-import { getSettingBool } from '@/lib/settings';
+import {
+  createOrder,
+  markOrderPaid,
+  getOrderPaymentInfo,
+  type AddressSnapshot,
+} from '@/lib/orders';
+import { getSettingBool, getSetting } from '@/lib/settings';
+import { checkDeliveryArea } from '@/lib/geo';
+import { geocodeAddress } from '@/lib/olamaps';
+import {
+  isRazorpayConfigured,
+  getRazorpayKeyId,
+  createRazorpayOrder,
+  verifyPaymentSignature,
+} from '@/lib/razorpay';
 
 // Re-price the given cart items on the server and return the full summary.
-// Read-only, but it's a server action so the client can call it directly.
 export async function priceCartAction(items: CartItem[]) {
   return priceCart(items);
 }
 
-// Save a new delivery address from the checkout form, then refresh the page so
-// the new (default) address shows up and is pre-selected.
+/**
+ * Save a new delivery address. We capture coordinates so the geofence can check
+ * it: either the browser supplied exact lat/lng ("use my location"), or we try
+ * to geocode the typed address via Ola Maps. Coordinates may end up null (no key
+ * and no geolocation) — checkout then asks for a precise location before ordering.
+ */
 export async function createAddressAction(form: FormData): Promise<void> {
-  const userId = getOrCreateUserId();
+  const userId = await requireUserId();
 
-  // address_text is required; label is optional. lat/lng stay null for now and
-  // will be captured by the Ola Maps picker in the geofence phase.
   const address_text = (form.get('address_text') ?? '').toString().trim();
   if (!address_text) throw new Error('Address is required.');
+
+  // Prefer exact coordinates from the browser; otherwise geocode the text.
+  let lat = parseCoord(form.get('lat'));
+  let lng = parseCoord(form.get('lng'));
+  if (lat === null || lng === null) {
+    const geocoded = await geocodeAddress(address_text);
+    if (geocoded) {
+      lat = geocoded.lat;
+      lng = geocoded.lng;
+    }
+  }
 
   await createAddress(userId, {
     label: (form.get('label') ?? '').toString().trim() || null,
     address_text,
+    lat,
+    lng,
     is_default: form.get('is_default') !== null,
   });
 
   revalidatePath('/checkout');
 }
 
-// The result the client gets back from placing an order.
-export interface PlaceOrderResult {
-  ok: boolean;
-  orderId?: number;
-  error?: string;
+// Parse a form coordinate value into a number, or null if blank/invalid.
+function parseCoord(value: FormDataEntryValue | null): number | null {
+  if (value === null) return null;
+  const n = Number(value.toString());
+  return Number.isFinite(n) && n !== 0 ? n : null;
 }
 
+// What the client gets back from placing an order. COD finishes immediately;
+// Razorpay returns the details the browser needs to open the payment popup.
+export type PlaceOrderResult =
+  | { ok: true; mode: 'cod'; orderId: number }
+  | {
+      ok: true;
+      mode: 'razorpay';
+      orderId: number;
+      razorpay: {
+        orderId: string;
+        keyId: string;
+        amountPaise: number;
+        currency: string;
+        name: string;
+        prefill: { contact?: string; email?: string };
+      };
+    }
+  | { ok: false; error: string; needsLogin?: boolean };
+
 /**
- * Place an order (Cash on Delivery only for now).
- *
- * This is the security-critical path, so it re-derives EVERYTHING server-side:
- *   1. Identify the user (guest cookie for now).
- *   2. Refuse if the store is closed.
- *   3. Re-price the cart from live DB prices (ignores any client price).
- *   4. Enforce a non-empty cart and the minimum order value.
- *   5. Confirm the chosen address really belongs to this user.
- *   6. Write the order + items + stock changes in one transaction.
+ * Place an order. Re-derives EVERYTHING server-side:
+ *   1. Require login.            4. Enforce non-empty cart + minimum order.
+ *   2. Refuse if store closed.   5. Confirm address ownership.
+ *   3. Re-price from DB.         6. GEOFENCE: must be within delivery radius.
+ * Then either confirm COD, or create a Razorpay order to be paid + verified.
  */
 export async function placeOrderAction(
   items: CartItem[],
   addressId: number,
   paymentMethod: string,
 ): Promise<PlaceOrderResult> {
-  try {
-    const userId = getOrCreateUserId();
+  // 1) Must be logged in (signal the client to redirect to /login if not).
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: 'Please log in to place your order.', needsLogin: true };
+  const userId = String(user.id);
 
-    // The owner can pause ordering with the store_open setting.
+  try {
+    // 2) Store open?
     if (!(await getSettingBool('store_open'))) {
       return { ok: false, error: 'The store is currently closed. Please try again later.' };
     }
 
-    // Only COD is supported in this phase; reject anything else explicitly.
-    if (paymentMethod !== 'cod') {
-      return { ok: false, error: 'Only Cash on Delivery is available right now.' };
+    // Validate the payment method up front.
+    if (paymentMethod !== 'cod' && paymentMethod !== 'razorpay') {
+      return { ok: false, error: 'Unsupported payment method.' };
+    }
+    if (paymentMethod === 'razorpay' && !isRazorpayConfigured()) {
+      return { ok: false, error: 'Online payment is unavailable. Please choose Cash on Delivery.' };
     }
 
-    // Recompute the cart from the database — this is the authoritative total.
+    // 3) Authoritative re-price from the DB.
     const summary = await priceCart(items);
     if (summary.lines.length === 0) {
       return { ok: false, error: 'Your cart is empty or those items are no longer available.' };
     }
+    // 4) Minimum order value (from settings).
     if (!summary.meetsMinOrder) {
-      return {
-        ok: false,
-        error: `Minimum order is ${summary.currencySymbol}${summary.minOrderValue}.`,
-      };
+      return { ok: false, error: `Minimum order is ${summary.currencySymbol}${summary.minOrderValue}.` };
     }
 
-    // Make sure the address exists AND belongs to this user.
+    // 5) Address must exist and belong to this user.
     const address = await getAddressForUser(userId, addressId);
-    if (!address) {
-      return { ok: false, error: 'Please choose a valid delivery address.' };
+    if (!address) return { ok: false, error: 'Please choose a valid delivery address.' };
+
+    // 6) GEOFENCE — recomputed on the server from settings + address coords.
+    const area = await checkDeliveryArea(address.lat, address.lng);
+    if (!area.serviceable) {
+      if (area.reason === 'no_address_location') {
+        return { ok: false, error: 'We need a precise location for this address. Edit it and use “Use my location”.' };
+      }
+      return { ok: false, error: "Sorry, we don't deliver here yet." };
     }
 
     // Snapshot the address into the order so it can't change after purchase.
@@ -107,14 +163,86 @@ export async function placeOrderAction(
       lng: address.lng,
     };
 
-    const orderId = await createOrder({ userId, summary, address: snapshot, paymentMethod });
+    // --- Cash on Delivery: confirm the order right away. ---
+    if (paymentMethod === 'cod') {
+      const orderId = await createOrder({ userId, summary, address: snapshot, paymentMethod });
+      revalidatePath('/');
+      return { ok: true, mode: 'cod', orderId };
+    }
 
-    // The catalog stock changed, so refresh the storefront.
+    // --- Razorpay: create the DB order (awaiting_payment) + a Razorpay order. ---
+    // We register the SERVER total with Razorpay, never a client amount.
+    const rzpOrderId = await createRazorpayOrder(summary.total, `order_${Date.now()}`);
+    const orderId = await createOrder({
+      userId,
+      summary,
+      address: snapshot,
+      paymentMethod,
+      razorpayOrderId: rzpOrderId,
+    });
     revalidatePath('/');
-    return { ok: true, orderId };
+
+    const storeName = await getSetting('store_name');
+    return {
+      ok: true,
+      mode: 'razorpay',
+      orderId,
+      razorpay: {
+        orderId: rzpOrderId,
+        keyId: getRazorpayKeyId(),
+        amountPaise: Math.round(summary.total * 100),
+        currency: 'INR',
+        name: storeName,
+        prefill: { contact: user.phone ?? undefined, email: user.email ?? undefined },
+      },
+    };
   } catch (error) {
-    // Surface a friendly message (e.g. the out-of-stock race from createOrder).
     const message = error instanceof Error ? error.message : 'Could not place the order.';
     return { ok: false, error: message };
   }
+}
+
+// Result of verifying an online payment.
+export interface VerifyPaymentResult {
+  ok: boolean;
+  orderId?: number;
+  error?: string;
+}
+
+/**
+ * Verify a Razorpay payment and mark the order paid — the security-critical step.
+ * We recompute the signature with our secret; ONLY a valid signature confirms the
+ * order. The client's claim of success is never trusted on its own.
+ */
+export async function verifyPaymentAction(
+  orderId: number,
+  razorpayPaymentId: string,
+  razorpayOrderId: string,
+  signature: string,
+): Promise<VerifyPaymentResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: 'Please log in.' };
+  const userId = String(user.id);
+
+  // The order must exist, belong to the user, and match the Razorpay order id.
+  const info = await getOrderPaymentInfo(orderId, userId);
+  if (!info || info.razorpay_order_id !== razorpayOrderId) {
+    return { ok: false, error: 'Order not found for this payment.' };
+  }
+  // Idempotent: if already verified, just succeed.
+  if (info.payment_status === 'paid') return { ok: true, orderId };
+
+  // The actual cryptographic check against our key secret.
+  const valid = verifyPaymentSignature({
+    razorpayOrderId,
+    razorpayPaymentId,
+    signature,
+  });
+  if (!valid) return { ok: false, error: 'Payment verification failed.' };
+
+  const updated = await markOrderPaid(orderId, userId, razorpayPaymentId);
+  if (!updated) return { ok: false, error: 'Could not confirm the order.' };
+
+  revalidatePath('/');
+  return { ok: true, orderId };
 }

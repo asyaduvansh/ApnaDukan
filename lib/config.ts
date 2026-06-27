@@ -63,10 +63,36 @@ export const config = {
     keySecret: optionalEnv('RAZORPAY_KEY_SECRET', ''),
   },
 
-  // Ola Maps key for the delivery-radius geofence. Used in a later phase.
+  // Ola Maps key for the delivery-radius geofence (geocoding addresses).
   olaMaps: {
     apiKey: optionalEnv('OLA_MAPS_API_KEY', ''),
   },
+
+  // Google OAuth credentials for "Sign in with Google". Optional: when unset,
+  // the Google button is shown disabled and only phone login is offered.
+  google: {
+    clientId: optionalEnv('GOOGLE_CLIENT_ID', ''),
+    clientSecret: optionalEnv('GOOGLE_CLIENT_SECRET', ''),
+  },
+
+  // Whether a real SMS gateway is wired up. When false we run in DEV OTP mode
+  // (the login code is surfaced on screen instead of being texted).
+  smsConfigured: optionalEnv('SMS_PROVIDER_CONFIGURED', 'false') === 'true',
+} as const;
+
+/**
+ * Feature flags derived from which secrets are configured.
+ *
+ * The app must RUN even with no third-party keys (dev/first boot), so anything
+ * that needs a key checks the matching flag first and degrades gracefully:
+ *   - razorpay off  → only Cash on Delivery is offered.
+ *   - google   off  → only phone login is offered.
+ *   - olaMaps  off  → we fall back to the browser's "use my location" for coords.
+ */
+export const features = {
+  razorpay: Boolean(config.razorpay.keyId && config.razorpay.keySecret),
+  google: Boolean(config.google.clientId && config.google.clientSecret),
+  olaMaps: Boolean(config.olaMaps.apiKey),
 } as const;
 
 /**

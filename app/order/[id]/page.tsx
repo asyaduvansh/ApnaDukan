@@ -26,8 +26,8 @@ export default async function OrderSuccessPage({
 }) {
   const id = Number(params.id);
 
-  // Only let the customer see their OWN order (guest id from the cookie).
-  const userId = getUserId();
+  // Only let the customer see their OWN order (scoped to the logged-in user).
+  const userId = await getUserId();
   const order = userId ? await getOrderById(id, userId) : null;
   if (!order) notFound();
 

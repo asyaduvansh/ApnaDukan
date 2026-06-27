@@ -102,10 +102,12 @@ ApnaDukan/
 │  ├─ layout.tsx        # root shell; title from settings.store_name
 │  ├─ page.tsx          # storefront: Banner + Storefront (search/rows)
 │  ├─ globals.css       # Tailwind entry + global styles
-│  ├─ cart/             # page.tsx (cart) + actions.ts (cart/checkout actions)
-│  ├─ checkout/         # page.tsx (loads addresses → Checkout)
+│  ├─ cart/             # page.tsx (cart) + actions.ts (cart/checkout/payment actions)
+│  ├─ checkout/         # page.tsx (login-gated; per-address geofence → Checkout)
 │  ├─ order/[id]/       # order-success page (owner-scoped)
-│  └─ admin/            # admin panel (NOT yet auth-protected)
+│  ├─ login/            # phone-OTP login page + actions
+│  ├─ api/auth/         # google/start, google/callback, logout (route handlers)
+│  └─ admin/            # admin panel (NOT yet auth-protected — Phase 7 TODO)
 │     ├─ layout.tsx     # admin shell + nav
 │     ├─ page.tsx       # dashboard (live counts)
 │     ├─ actions.ts     # ALL admin server actions (writes go through here)
@@ -118,7 +120,8 @@ ApnaDukan/
 │  ├─ CategoryRow.tsx   # reusable titled row of ProductCards
 │  ├─ ProductCard.tsx   # reusable product tile (Add/qty → cart)
 │  ├─ cart/             # CartProvider, CartButton, useCartSummary (client)
-│  ├─ checkout/Checkout.tsx  # client: address + payment + place order
+│  ├─ checkout/Checkout.tsx  # client: address + geofence + payment (COD/Razorpay)
+│  ├─ auth/             # LoginForm (client), AccountBar (server)
 │  └─ admin/ProductForm.tsx  # shared add/edit product form
 ├─ lib/
 │  ├─ config.ts         # env/secret loader + SETTINGS_DEFAULTS (Layer 2)
@@ -128,13 +131,21 @@ ApnaDukan/
 │  ├─ categories.ts     # category data layer
 │  ├─ products.ts       # product data layer
 │  ├─ cart.ts           # SERVER cart pricing (recompute totals from DB)
-│  ├─ user.ts           # temporary guest-id cookie (until Phase 7 auth)
-│  ├─ addresses.ts      # address data layer
-│  ├─ orders.ts         # order data layer (transactional create + snapshots)
+│  ├─ user.ts           # identity helpers (now backed by the logged-in session)
+│  ├─ session.ts        # login sessions (DB-backed, httpOnly cookie)
+│  ├─ users.ts          # users data layer (phone / Google)
+│  ├─ otp.ts            # phone OTP create/verify (hashed, single-use)
+│  ├─ sms.ts            # OTP delivery seam (DEV mode reveals code; plug a gateway)
+│  ├─ geo.ts            # haversine + checkDeliveryArea (geofence from settings)
+│  ├─ olamaps.ts        # Ola Maps geocoding (address text → lat/lng)
+│  ├─ razorpay.ts       # create order + server-side signature VERIFY
+│  ├─ addresses.ts      # address data layer (+ lat/lng for geofence)
+│  ├─ orders.ts         # order data layer (tx create, snapshots, markOrderPaid)
 │  ├─ upload.ts         # save uploaded images → public/uploads
 │  └─ format.ts         # money/phone formatting helpers
 ├─ db/
-│  └─ schema.sql        # settings + categories + products + addresses/orders/order_items
+│  └─ schema.sql        # settings/categories/products/addresses/orders/order_items
+│                       #   + users/sessions/phone_otps (+ orders.razorpay_* cols)
 ├─ scripts/
 │  ├─ migrate.ts        # runs schema.sql (safe to re-run)
 │  ├─ seed.ts           # inserts SETTINGS_DEFAULTS (won't overwrite)
@@ -184,16 +195,30 @@ phase runs before moving on. Keep this list updated as phases complete.
   temporary guest-id cookie (`ad_uid`, lib/user.ts) until Phase 7 auth.
   Still TODO: UPI/card (Phase 6), admin order view (Phase 6).
 
-- **Phase 5 — Delivery geofence (Ola Maps)**
-  Check the customer's location against `store_lat/lng` + `delivery_radius_km`.
-  Block/allow checkout based on the geofence.
+- **Phase 5 — Delivery geofence (Ola Maps) ✅ (DONE)**
+  `lib/geo.checkDeliveryArea` measures haversine distance from the store to the
+  address and compares to `delivery_radius_km` — all from `settings`, so the
+  owner changes 5 → 7 → 10 km from the admin panel (Settings → Delivery &
+  geofence) with no code change. Address coords come from the browser's "Use my
+  location" or Ola Maps geocoding (`lib/olamaps`). Enforced server-side in
+  `placeOrderAction` and surfaced per-address at checkout. Store at 0,0 disables
+  the geofence. Out-of-range → "Sorry, we don't deliver here yet."
 
-- **Phase 6 — Payments**
-  Razorpay (UPI/cards) **and COD**. Verify payments on the server. Orders table,
-  order status, owner order view in admin.
+- **Phase 6 — Payments ✅ (DONE — Razorpay + COD)**
+  COD kept. Razorpay (UPI/cards) via `lib/razorpay`: server creates the Razorpay
+  order for the SERVER total; the browser pays; `verifyPaymentAction` checks the
+  HMAC signature with the key secret and only then `markOrderPaid` flips
+  payment_status → 'paid' / status → 'placed' (idempotent). Online orders sit at
+  'awaiting_payment' until verified. All keys via env (`lib/config`); offline
+  when keys absent (COD-only). Still TODO: owner order view in admin.
 
-- **Phase 7 — Auth**
-  Phone or Google login for customers; protect the admin panel.
+- **Phase 7 — Auth ✅ (DONE — customers; admin still open)**
+  Phone OTP (`lib/otp` + DB sessions in `lib/session`) and Google OAuth
+  (`/api/auth/google/*`). Users in `users` table; login at `/login`; logout at
+  `/api/auth/logout`; greeting via `AccountBar`. **Checkout is login-gated**
+  (`/checkout` redirects to `/login?next=…`; write actions require a user).
+  Dev OTP mode shows the code on screen when no SMS gateway is set
+  (`SMS_PROVIDER_CONFIGURED`). Still TODO: protect the **admin** panel.
 
 - **Phase 8 — PWA & polish**
   Manifest, icons, service worker, "Add to Home Screen", offline niceties,

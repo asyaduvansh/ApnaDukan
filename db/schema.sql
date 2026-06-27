@@ -143,3 +143,58 @@ CREATE TABLE IF NOT EXISTS order_items (
   qty            INTEGER NOT NULL CHECK (qty > 0)
 );
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);
+
+-- Online-payment bookkeeping for orders paid via Razorpay. Added with ALTER so
+-- this migration stays safe to run on an existing database. For COD orders these
+-- stay NULL. We store Razorpay's order id (created server-side at checkout) and,
+-- once the SERVER has verified the payment signature, the payment id.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS razorpay_order_id   TEXT;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS razorpay_payment_id TEXT;
+
+-- ---------------------------------------------------------------------------
+-- users — registered customers (Phase 7 auth).
+--
+--   A user can sign in by PHONE (OTP) or GOOGLE; we store whichever identifiers
+--   they used. phone/email/google_sub are UNIQUE (when present) so the same
+--   person maps to one account no matter how they log in.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS users (
+  id         SERIAL PRIMARY KEY,
+  name       TEXT,
+  phone      TEXT UNIQUE,
+  email      TEXT UNIQUE,
+  google_sub TEXT UNIQUE,                 -- Google's stable account id ("sub")
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ---------------------------------------------------------------------------
+-- sessions — server-side login sessions.
+--
+--   When a user logs in we create a random token, store it here, and put it in an
+--   httpOnly cookie. Keeping sessions in the DB (rather than only a signed cookie)
+--   means we can expire/revoke them. Expired rows are simply ignored on read.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS sessions (
+  token      TEXT PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
+
+-- ---------------------------------------------------------------------------
+-- phone_otps — one-time codes for phone login.
+--
+--   We never store the raw code: only a hash of it (code_hash). The code is
+--   short-lived (expires_at) and single-use (consumed). attempts caps guessing.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS phone_otps (
+  id         SERIAL PRIMARY KEY,
+  phone      TEXT NOT NULL,
+  code_hash  TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed   BOOLEAN NOT NULL DEFAULT FALSE,
+  attempts   INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_phone_otps_phone ON phone_otps (phone);

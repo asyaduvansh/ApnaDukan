@@ -39,6 +39,8 @@ export interface Order {
   payment_method: string;
   payment_status: string;
   address_snapshot: AddressSnapshot;
+  razorpay_order_id: string | null;
+  razorpay_payment_id: string | null;
   created_at: string;
   items: OrderItem[];
 }
@@ -46,7 +48,12 @@ export interface Order {
 /**
  * Create an order from a server-priced cart summary.
  *
- * @returns the new order's id (shown on the success page).
+ * The initial status depends on how it's paid:
+ *   - COD      → status 'placed', payment 'pending' (cash collected on delivery).
+ *   - Razorpay → status 'awaiting_payment', payment 'pending' until the SERVER
+ *     verifies the payment signature (then markOrderPaid flips it to 'paid').
+ *
+ * @returns the new order's id.
  * @throws if a product ran out of stock between pricing and purchase — the
  *         transaction rolls back so no partial order is saved.
  */
@@ -54,27 +61,32 @@ export async function createOrder(params: {
   userId: string;
   summary: CartSummary;
   address: AddressSnapshot;
-  paymentMethod: string; // 'cod' for now
+  paymentMethod: string; // 'cod' | 'razorpay'
+  razorpayOrderId?: string | null; // set for online payments
 }): Promise<number> {
-  const { userId, summary, address, paymentMethod } = params;
+  const { userId, summary, address, paymentMethod, razorpayOrderId } = params;
+
+  // COD is confirmed immediately; online orders wait for verified payment.
+  const status = paymentMethod === 'cod' ? 'placed' : 'awaiting_payment';
 
   return withTransaction(async (client) => {
     // 1) Insert the order header using the SERVER-computed totals.
     const orderResult = await client.query<{ id: number }>(
       `INSERT INTO orders
          (user_id, status, subtotal, delivery_charge, total,
-          payment_method, payment_status, address_snapshot)
-       VALUES ($1, 'placed', $2, $3, $4, $5, $6, $7)
+          payment_method, payment_status, address_snapshot, razorpay_order_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING id`,
       [
         userId,
+        status,
         summary.subtotal,
         summary.deliveryCharge,
         summary.total,
         paymentMethod,
-        // COD is collected on delivery, so payment starts 'pending'.
-        'pending',
+        'pending', // becomes 'paid' only after server-side verification (online)
         JSON.stringify(address),
+        razorpayOrderId ?? null,
       ],
     );
     const orderId = orderResult.rows[0].id;
@@ -114,6 +126,8 @@ interface OrderRow {
   payment_method: string;
   payment_status: string;
   address_snapshot: AddressSnapshot;
+  razorpay_order_id: string | null;
+  razorpay_payment_id: string | null;
   created_at: Date;
 }
 interface OrderItemRow {
@@ -134,7 +148,8 @@ export async function getOrderById(
 ): Promise<Order | null> {
   const order = await queryOne<OrderRow>(
     `SELECT id, user_id, status, subtotal, delivery_charge, total,
-            payment_method, payment_status, address_snapshot, created_at
+            payment_method, payment_status, address_snapshot,
+            razorpay_order_id, razorpay_payment_id, created_at
        FROM orders
       WHERE id = $1 ${userId ? 'AND user_id = $2' : ''}`,
     userId ? [id, userId] : [id],
@@ -157,6 +172,8 @@ export async function getOrderById(
     payment_method: order.payment_method,
     payment_status: order.payment_status,
     address_snapshot: order.address_snapshot,
+    razorpay_order_id: order.razorpay_order_id,
+    razorpay_payment_id: order.razorpay_payment_id,
     created_at: order.created_at.toISOString(),
     items: itemRows.map((r) => ({
       id: r.id,
@@ -166,4 +183,39 @@ export async function getOrderById(
       qty: r.qty,
     })),
   };
+}
+
+/**
+ * Mark an online order as PAID after the server has verified the payment
+ * signature. Only flips an order that is still pending (so a replayed call can't
+ * change anything), and stays scoped to the owning user. Returns true on success.
+ */
+export async function markOrderPaid(
+  orderId: number,
+  userId: string,
+  razorpayPaymentId: string,
+): Promise<boolean> {
+  const rows = await query<{ id: number }>(
+    `UPDATE orders
+        SET payment_status = 'paid', status = 'placed', razorpay_payment_id = $3
+      WHERE id = $1 AND user_id = $2 AND payment_status = 'pending'
+      RETURNING id`,
+    [orderId, userId, razorpayPaymentId],
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Minimal lookup used when verifying a payment: returns the order's Razorpay
+ * order id (to confirm it matches what the client sent), scoped to the user.
+ */
+export async function getOrderPaymentInfo(
+  orderId: number,
+  userId: string,
+): Promise<{ id: number; razorpay_order_id: string | null; payment_status: string } | null> {
+  return queryOne(
+    `SELECT id, razorpay_order_id, payment_status
+       FROM orders WHERE id = $1 AND user_id = $2`,
+    [orderId, userId],
+  );
 }

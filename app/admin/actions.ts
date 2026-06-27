@@ -33,6 +33,7 @@ import {
 } from '@/lib/products';
 import { saveUploadedImage } from '@/lib/upload';
 import { setSetting } from '@/lib/settings';
+import type { SettingKey } from '@/lib/config';
 
 // ---------------------------------------------------------------------------
 // Small form-parsing helpers (kept here so each action stays readable).
@@ -185,12 +186,43 @@ export async function toggleProductTrendingAction(id: number, trending: boolean)
 // SETTINGS actions
 // ---------------------------------------------------------------------------
 
-// Save the storefront contact/banner settings the owner can edit from /admin/settings.
-// Each value is written through lib/settings so it lands in the `settings` table.
+// Save the settings the owner edits from /admin/settings. Each value is written
+// through lib/settings so it lands in the `settings` table. This covers the
+// storefront banner/contact AND the delivery rules + store location that drive
+// the geofence — e.g. changing delivery_radius_km here (5 → 7 → 10) instantly
+// changes who we deliver to, with NO code change.
 export async function updateSettingsAction(form: FormData): Promise<void> {
-  await setSetting('banner_message', readText(form, 'banner_message'));
-  await setSetting('support_phone', readText(form, 'support_phone'));
-  await setSetting('whatsapp_number', readText(form, 'whatsapp_number'));
-  revalidatePath('/'); // storefront banner uses these immediately
+  // The list of settings keys this screen is allowed to write. We only save a
+  // key if it was actually present in the submitted form.
+  const editableKeys: SettingKey[] = [
+    'banner_message',
+    'support_phone',
+    'whatsapp_number',
+    'store_open',
+    'currency_symbol',
+    'delivery_radius_km',
+    'delivery_charge',
+    'free_delivery_threshold',
+    'min_order_value',
+    'store_latitude',
+    'store_longitude',
+  ];
+
+  for (const key of editableKeys) {
+    const raw = form.get(key);
+    if (raw === null) continue; // field not on the form → leave it unchanged
+
+    // store_open is a checkbox: present means "true", absent handled above.
+    // (We special-case it so an unchecked box saves "false".)
+    const value = key === 'store_open' ? 'true' : raw.toString().trim();
+    await setSetting(key, value);
+  }
+
+  // store_open checkbox: if it's part of this form but unchecked, persist "false".
+  if (form.has('store_open_present') && form.get('store_open') === null) {
+    await setSetting('store_open', 'false');
+  }
+
+  revalidatePath('/'); // storefront uses these immediately
   revalidatePath('/admin/settings');
 }

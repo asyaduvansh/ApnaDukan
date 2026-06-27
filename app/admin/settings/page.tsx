@@ -1,80 +1,73 @@
 /**
  * app/admin/settings/page.tsx
  *
- * Settings editor for the storefront banner + contact details. These three
- * values feed the sticky Banner on the home page, so editing them here changes
- * what every customer sees — with no code change. (More settings can be added to
- * this screen later; the `settings` table already holds them all.)
+ * Settings editor. Two groups:
+ *   1. Storefront banner + contact (banner_message, support_phone, whatsapp).
+ *   2. Delivery & store location — the values that drive pricing and the
+ *      delivery-radius GEOFENCE. Changing delivery_radius_km here (e.g. 5 → 7 →
+ *      10) immediately changes who we deliver to, with no code change. The store
+ *      latitude/longitude set the centre of that radius.
+ *
+ * Everything reads from / writes to the `settings` table via lib/settings and
+ * the updateSettingsAction server action — nothing is hardcoded.
  */
 
-import { getSetting } from '@/lib/settings';
+import { getAllSettings } from '@/lib/settings';
 import { updateSettingsAction } from '../actions';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminSettingsPage() {
-  // Read the current values so the form shows what's live right now.
-  const [bannerMessage, supportPhone, whatsappNumber] = await Promise.all([
-    getSetting('banner_message'),
-    getSetting('support_phone'),
-    getSetting('whatsapp_number'),
-  ]);
+  // Load every setting so each field shows its current value.
+  const s = await getAllSettings();
 
   return (
     <div className="mx-auto max-w-lg">
-      <h1 className="mb-1 text-xl font-bold">Settings</h1>
-      <p className="mb-4 text-sm text-gray-500">
-        These appear in the banner at the top of the store.
-      </p>
+      <h1 className="mb-4 text-xl font-bold">Settings</h1>
 
       <form
         action={updateSettingsAction}
-        className="space-y-4 rounded-xl border border-gray-200 bg-white p-4"
+        className="space-y-6 rounded-xl border border-gray-200 bg-white p-4"
       >
-        {/* Banner message shown to every customer. */}
-        <div>
-          <label htmlFor="banner_message" className="mb-1 block text-sm font-medium">
-            Banner message
-          </label>
-          <textarea
-            id="banner_message"
-            name="banner_message"
-            rows={2}
-            required
-            defaultValue={bannerMessage}
-            className={inputClass}
-          />
-        </div>
+        {/* --- Storefront banner + contact --- */}
+        <fieldset className="space-y-4">
+          <legend className="text-sm font-semibold text-gray-700">Storefront</legend>
+          <Field label="Banner message" name="banner_message" defaultValue={s.banner_message} textarea />
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Support phone" name="support_phone" defaultValue={s.support_phone} />
+            <Field label="WhatsApp number" name="whatsapp_number" defaultValue={s.whatsapp_number} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Currency symbol" name="currency_symbol" defaultValue={s.currency_symbol} />
+            {/* store_open checkbox; the hidden marker lets the action persist "false". */}
+            <label className="mt-6 flex items-center gap-2 text-sm">
+              <input type="hidden" name="store_open_present" value="1" />
+              <input type="checkbox" name="store_open" defaultChecked={s.store_open === 'true'} className="h-4 w-4" />
+              Store open for orders
+            </label>
+          </div>
+        </fieldset>
 
-        {/* Phone used by the "Call" button (tel: link). */}
-        <div>
-          <label htmlFor="support_phone" className="mb-1 block text-sm font-medium">
-            Support phone (Call button)
-          </label>
-          <input
-            id="support_phone"
-            name="support_phone"
-            required
-            defaultValue={supportPhone}
-            className={inputClass}
-            placeholder="+9198XXXXXXXX"
-          />
-        </div>
-
-        {/* Number used by the WhatsApp button (wa.me link). */}
-        <div>
-          <label htmlFor="whatsapp_number" className="mb-1 block text-sm font-medium">
-            WhatsApp number
-          </label>
-          <input
-            id="whatsapp_number"
-            name="whatsapp_number"
-            required
-            defaultValue={whatsappNumber}
-            className={inputClass}
-            placeholder="+9198XXXXXXXX"
-          />
-        </div>
+        {/* --- Delivery & store location (geofence + pricing) --- */}
+        <fieldset className="space-y-4 border-t pt-4">
+          <legend className="text-sm font-semibold text-gray-700">Delivery & geofence</legend>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Delivery radius (km)" name="delivery_radius_km" defaultValue={s.delivery_radius_km} type="number" />
+            <Field label="Delivery charge" name="delivery_charge" defaultValue={s.delivery_charge} type="number" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Free delivery above" name="free_delivery_threshold" defaultValue={s.free_delivery_threshold} type="number" />
+            <Field label="Minimum order value" name="min_order_value" defaultValue={s.min_order_value} type="number" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Store latitude" name="store_latitude" defaultValue={s.store_latitude} />
+            <Field label="Store longitude" name="store_longitude" defaultValue={s.store_longitude} />
+          </div>
+          <p className="text-xs text-gray-500">
+            The radius is centred on the store latitude/longitude. Leave both at 0 to
+            disable the geofence (all areas allowed).
+          </p>
+        </fieldset>
 
         <button className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white">
           Save settings
@@ -84,5 +77,31 @@ export default async function AdminSettingsPage() {
   );
 }
 
-const inputClass =
-  'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-emerald-500';
+// Reusable labelled field (input or textarea) so every row looks consistent.
+function Field({
+  label,
+  name,
+  defaultValue,
+  type = 'text',
+  textarea = false,
+}: {
+  label: string;
+  name: string;
+  defaultValue: string;
+  type?: string;
+  textarea?: boolean;
+}) {
+  const cls = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-emerald-500';
+  return (
+    <div>
+      <label htmlFor={name} className="mb-1 block text-sm font-medium text-gray-700">
+        {label}
+      </label>
+      {textarea ? (
+        <textarea id={name} name={name} rows={2} defaultValue={defaultValue} className={cls} />
+      ) : (
+        <input id={name} name={name} type={type} step="any" defaultValue={defaultValue} className={cls} />
+      )}
+    </div>
+  );
+}

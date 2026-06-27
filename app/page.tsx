@@ -15,6 +15,7 @@
 
 import Banner from '@/components/Banner';
 import Storefront from '@/components/Storefront';
+import AccountBar from '@/components/auth/AccountBar';
 import { getAllSettings, getSettingBool } from '@/lib/settings';
 import { getCategories } from '@/lib/categories';
 import { getProducts } from '@/lib/products';
@@ -34,6 +35,9 @@ export default async function HomePage() {
 
   return (
     <main className="min-h-screen bg-gray-50">
+      {/* Login state strip (greeting + logout, or a login link). */}
+      <AccountBar />
+
       {/* Sticky top banner — message + tap-to-call + WhatsApp, all from settings. */}
       <Banner
         storeName={settings.store_name}

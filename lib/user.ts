@@ -1,50 +1,30 @@
 /**
  * lib/user.ts
  *
- * TEMPORARY guest identity. Real login (phone / Google) is Phase 7; until then
- * we still need a stable "who is this customer" id so saved addresses and orders
- * belong to someone.
+ * Identity helpers used by addresses/orders. These now resolve to the LOGGED-IN
+ * user (Phase 7 auth) instead of the old guest cookie.
  *
- * We store a random id in an `ad_uid` cookie. The same browser keeps the same id
- * across visits, so its addresses and order history persist. When real auth
- * lands, these helpers get swapped for the authenticated user's id and nothing
- * else in the app has to change (orders/addresses already key on a TEXT user_id).
+ * orders.user_id / addresses.user_id are TEXT columns, so we return the user's
+ * id as a string. Existing data created under the old guest scheme simply won't
+ * match a logged-in id — acceptable, since ordering now requires login.
  */
 
-import { cookies } from 'next/headers';
-import { randomUUID } from 'node:crypto';
+import { getCurrentUserId } from './session';
 
-// Cookie name + lifetime kept here as constants (not magic strings scattered around).
-const USER_COOKIE = 'ad_uid';
-const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
-
-/**
- * Read the current guest id WITHOUT creating one. Use this in server components
- * (which are only allowed to READ cookies) — e.g. to list a user's addresses.
- * Returns null when the visitor has no id yet (brand-new browser).
- */
-export function getUserId(): string | null {
-  return cookies().get(USER_COOKIE)?.value ?? null;
+// The current user's id as a string (for the TEXT user_id columns), or null when
+// nobody is logged in. Safe in server components (read-only).
+export async function getUserId(): Promise<string | null> {
+  const id = await getCurrentUserId();
+  return id === null ? null : String(id);
 }
 
 /**
- * Read the guest id, creating and persisting one if it doesn't exist yet.
- *
- * Setting a cookie is only allowed inside a SERVER ACTION or route handler, so
- * call this from those (e.g. when saving an address or placing an order), never
- * during a plain server-component render.
+ * Like getUserId, but throws when the visitor isn't logged in. Use this in
+ * server actions that must not run for anonymous users (saving an address,
+ * placing an order). The caller turns the throw into a friendly error.
  */
-export function getOrCreateUserId(): string {
-  const store = cookies();
-  const existing = store.get(USER_COOKIE)?.value;
-  if (existing) return existing;
-
-  const id = randomUUID();
-  store.set(USER_COOKIE, id, {
-    httpOnly: true, // not readable by client JS — it's an identity token
-    sameSite: 'lax',
-    maxAge: ONE_YEAR_SECONDS,
-    path: '/',
-  });
+export async function requireUserId(): Promise<string> {
+  const id = await getUserId();
+  if (id === null) throw new Error('Please log in to continue.');
   return id;
 }
