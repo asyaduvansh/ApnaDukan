@@ -1,0 +1,105 @@
+/**
+ * lib/config.ts
+ *
+ * TECHNICAL configuration layer (Layer 2 of our two-layer config system).
+ *
+ * This file is the ONLY place we read environment variables / secrets from. It
+ * exposes them as a typed object so the rest of the app never touches
+ * `process.env` directly and never hardcodes a key, URL, or port.
+ *
+ * Rule of thumb:
+ *   - BUSINESS values the shop owner changes (prices, radius, phone numbers,
+ *     banner text...) live in the `settings` DATABASE table, read via
+ *     `lib/settings.ts`. They are NOT here.
+ *   - TECHNICAL values (secret keys, connection strings, build-time constants)
+ *     live here and come from `.env`. They are NEVER pasted into code.
+ *
+ * See CLAUDE.md → "Dynamic / config-driven" for the full rule.
+ */
+
+// Small helper: read a REQUIRED env var and fail loudly if it is missing.
+// Failing fast at startup is better than getting a confusing error later.
+function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (!value || value.trim() === '') {
+    throw new Error(
+      `Missing required environment variable "${name}". ` +
+        `Add it to your .env file (see .env.example).`,
+    );
+  }
+  return value;
+}
+
+// Small helper: read an OPTIONAL env var, returning a fallback when it is unset.
+// Used for non-secret technical values that have a sensible default.
+function optionalEnv(name: string, fallback: string): string {
+  const value = process.env[name];
+  return value && value.trim() !== '' ? value : fallback;
+}
+
+/**
+ * The single, typed config object for the whole app.
+ *
+ * NOTE: secret keys (Razorpay, Ola Maps) are intentionally read with
+ * `optionalEnv('')` for now so the foundation can boot without them. Later
+ * phases that actually USE these keys should switch them to `requireEnv` (or
+ * validate at the point of use) so the app fails loudly if they are missing.
+ */
+export const config = {
+  // Which environment we are running in. Drives logging, error detail, etc.
+  nodeEnv: optionalEnv('NODE_ENV', 'development'),
+  isProduction: process.env.NODE_ENV === 'production',
+
+  // Database — the connection string Postgres expects. Required: the app is
+  // useless without a database, so we fail fast if it is missing.
+  databaseUrl: requireEnv('DATABASE_URL'),
+
+  // Public base URL of the app (used for absolute links, payment callbacks...).
+  appUrl: optionalEnv('NEXT_PUBLIC_APP_URL', 'http://localhost:3000'),
+
+  // Razorpay payment keys. Used in a later phase; optional for the foundation.
+  razorpay: {
+    keyId: optionalEnv('RAZORPAY_KEY_ID', ''),
+    keySecret: optionalEnv('RAZORPAY_KEY_SECRET', ''),
+  },
+
+  // Ola Maps key for the delivery-radius geofence. Used in a later phase.
+  olaMaps: {
+    apiKey: optionalEnv('OLA_MAPS_API_KEY', ''),
+  },
+} as const;
+
+/**
+ * Default values for the `settings` table.
+ *
+ * These are the values the SEED script inserts on first run. After that, the
+ * shop owner edits them from the admin panel — code is never touched again.
+ * We keep them here (not in the seed script) so there is one obvious place to
+ * see "what the business defaults are".
+ */
+export const SETTINGS_DEFAULTS = {
+  store_name: 'ApnaDukan',
+  store_open: 'true',
+  currency_symbol: '₹',
+
+  // Delivery rules (all editable from the admin panel later).
+  delivery_radius_km: '5',
+  free_delivery_threshold: '400',
+  delivery_charge: '40',
+  min_order_value: '0',
+
+  // Store location — placeholders until the owner sets the real shop coordinates.
+  store_latitude: '0.0',
+  store_longitude: '0.0',
+
+  // Contact details — placeholders for now.
+  support_phone: '+910000000000',
+  whatsapp_number: '+910000000000',
+
+  // Marketing banner shown on the home page.
+  banner_message: 'Welcome to ApnaDukan — fast local delivery to your door!',
+} as const;
+
+// A union of every valid settings key, derived from the defaults above so the
+// list stays in sync automatically. Used by `lib/settings.ts` for type safety.
+export type SettingKey = keyof typeof SETTINGS_DEFAULTS;

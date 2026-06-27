@@ -1,0 +1,13 @@
+/* Tailwind's three layers. These directives are replaced at build time with the
+   actual generated CSS. Keep global, app-wide styles below the directives. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Mobile-first defaults. We design for small screens first and let Tailwind
+   utilities scale things up on larger viewports. */
+html,
+body {
+  max-width: 100vw;
+  overflow-x: hidden;
+}

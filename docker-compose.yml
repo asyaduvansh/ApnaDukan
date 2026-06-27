@@ -1,0 +1,57 @@
+# docker-compose.yml
+#
+# Spins up the whole app with ONE command:  docker compose up
+#
+# Services:
+#   db  - PostgreSQL database (data persisted in a named volume).
+#   app - the Next.js application, talking to `db` over the internal network.
+#
+# After the first `up`, create the tables and seed defaults once with:
+#   docker compose exec app npm run db:setup
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      # These match the DATABASE_URL the app uses below. Override via .env.
+      POSTGRES_USER: ${POSTGRES_USER:-apnadukan}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-apnadukan}
+      POSTGRES_DB: ${POSTGRES_DB:-apnadukan}
+    ports:
+      # Exposed on the host so you can inspect the DB with a GUI if you want.
+      - '5432:5432'
+    volumes:
+      # Named volume keeps data between restarts.
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      # The app waits until Postgres is actually ready to accept connections.
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-apnadukan}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Inside the compose network the database host is the service name `db`.
+      DATABASE_URL: postgres://${POSTGRES_USER:-apnadukan}:${POSTGRES_PASSWORD:-apnadukan}@db:5432/${POSTGRES_DB:-apnadukan}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      # Secret keys are read from your .env file (never hardcoded here).
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      OLA_MAPS_API_KEY: ${OLA_MAPS_API_KEY:-}
+    ports:
+      - '3000:3000'
+    volumes:
+      # Bind-mount source for live reload in development...
+      - .:/app
+      # ...but keep the container's own node_modules (don't let the host hide it).
+      - /app/node_modules
+
+volumes:
+  db_data:
