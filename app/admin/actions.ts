@@ -1,0 +1,196 @@
+'use server';
+
+/**
+ * app/admin/actions.ts
+ *
+ * SERVER ACTIONS for the admin panel. Per CLAUDE.md, every WRITE goes through
+ * the server (never the client), and all SQL is delegated to the lib/* data
+ * layer — these actions only parse the submitted form, call the right helper,
+ * and refresh the affected pages.
+ *
+ * "use server" at the top means every exported function here runs on the server
+ * and can be used directly as a <form action={...}> handler.
+ */
+
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+
+import type { CategoryType } from '@/lib/types';
+import {
+  createCategory,
+  updateCategory,
+  deleteCategory,
+  setCategoryActive,
+  moveCategory,
+} from '@/lib/categories';
+import {
+  createProduct,
+  updateProduct,
+  deleteProduct,
+  setProductActive,
+  setProductTrending,
+  type ProductInput,
+} from '@/lib/products';
+import { saveUploadedImage } from '@/lib/upload';
+import { setSetting } from '@/lib/settings';
+
+// ---------------------------------------------------------------------------
+// Small form-parsing helpers (kept here so each action stays readable).
+// ---------------------------------------------------------------------------
+
+// Read a required text field, trimmed. Throws if missing — the action then fails
+// loudly rather than writing half-empty data.
+function readText(form: FormData, key: string): string {
+  const value = (form.get(key) ?? '').toString().trim();
+  if (!value) throw new Error(`Missing required field "${key}".`);
+  return value;
+}
+
+// Read an optional text field; returns null when blank so the DB stores NULL.
+function readOptionalText(form: FormData, key: string): string | null {
+  const value = (form.get(key) ?? '').toString().trim();
+  return value === '' ? null : value;
+}
+
+// Read a number field, falling back to 0 when blank/invalid.
+function readNumber(form: FormData, key: string): number {
+  const n = Number((form.get(key) ?? '').toString().trim());
+  return Number.isFinite(n) ? n : 0;
+}
+
+// A checkbox is present in the form data only when ticked, so presence === true.
+function readBool(form: FormData, key: string): boolean {
+  return form.get(key) !== null;
+}
+
+// Narrow a free-form string to a valid CategoryType (defensive against tampering).
+function readCategoryType(form: FormData): CategoryType {
+  const raw = (form.get('type') ?? 'permanent').toString();
+  const allowed: CategoryType[] = ['permanent', 'seasonal', 'trending'];
+  return (allowed as string[]).includes(raw) ? (raw as CategoryType) : 'permanent';
+}
+
+// Refresh the pages that show catalog data after any catalog change, so both the
+// admin lists AND the public storefront reflect the edit immediately.
+function revalidateCatalog(): void {
+  revalidatePath('/'); // storefront
+  revalidatePath('/admin/products');
+  revalidatePath('/admin/categories');
+}
+
+// ---------------------------------------------------------------------------
+// CATEGORY actions
+// ---------------------------------------------------------------------------
+
+// Create a category from the "add category" form on the categories page.
+export async function createCategoryAction(form: FormData): Promise<void> {
+  await createCategory({
+    name: readText(form, 'name'),
+    type: readCategoryType(form),
+    icon: readOptionalText(form, 'icon'),
+    is_active: readBool(form, 'is_active'),
+  });
+  revalidateCatalog();
+}
+
+// Update a category (rename / change type / icon / active) — id is bound in.
+export async function updateCategoryAction(id: number, form: FormData): Promise<void> {
+  await updateCategory(id, {
+    name: readText(form, 'name'),
+    type: readCategoryType(form),
+    icon: readOptionalText(form, 'icon'),
+    is_active: readBool(form, 'is_active'),
+  });
+  revalidateCatalog();
+}
+
+// Delete a category (its products survive, just uncategorised).
+export async function deleteCategoryAction(id: number): Promise<void> {
+  await deleteCategory(id);
+  revalidateCatalog();
+}
+
+// Quick show/hide toggle from the list. The new value is passed in directly.
+export async function toggleCategoryActiveAction(id: number, active: boolean): Promise<void> {
+  await setCategoryActive(id, active);
+  revalidateCatalog();
+}
+
+// Reorder via the up/down arrows in the list.
+export async function moveCategoryAction(id: number, direction: 'up' | 'down'): Promise<void> {
+  await moveCategory(id, direction);
+  revalidateCatalog();
+}
+
+// ---------------------------------------------------------------------------
+// PRODUCT actions
+// ---------------------------------------------------------------------------
+
+// Shared form → ProductInput parsing for create and update. Handles the image:
+// a newly uploaded file wins; otherwise we keep whatever image_url was provided
+// (a pasted URL, or the hidden "current" value carried by the edit form).
+async function readProductInput(form: FormData): Promise<ProductInput> {
+  const uploaded = await saveUploadedImage(form.get('image') as File | null);
+  const image_url = uploaded ?? readOptionalText(form, 'image_url');
+
+  // category_id is optional; "" (the "— none —" option) becomes null.
+  const categoryRaw = (form.get('category_id') ?? '').toString().trim();
+  const category_id = categoryRaw === '' ? null : Number(categoryRaw);
+
+  return {
+    name: readText(form, 'name'),
+    description: readOptionalText(form, 'description'),
+    price: readNumber(form, 'price'),
+    mrp: readNumber(form, 'mrp'),
+    stock: readNumber(form, 'stock'),
+    unit: readOptionalText(form, 'unit'),
+    image_url,
+    category_id,
+    is_active: readBool(form, 'is_active'),
+    is_trending: readBool(form, 'is_trending'),
+  };
+}
+
+// Create a product, then go back to the product list.
+export async function createProductAction(form: FormData): Promise<void> {
+  await createProduct(await readProductInput(form));
+  revalidateCatalog();
+  redirect('/admin/products');
+}
+
+// Update a product (id bound in), then go back to the product list.
+export async function updateProductAction(id: number, form: FormData): Promise<void> {
+  await updateProduct(id, await readProductInput(form));
+  revalidateCatalog();
+  redirect('/admin/products');
+}
+
+// Delete a product from the list.
+export async function deleteProductAction(id: number): Promise<void> {
+  await deleteProduct(id);
+  revalidateCatalog();
+}
+
+// Quick toggles from the product list (active / trending). New value passed in.
+export async function toggleProductActiveAction(id: number, active: boolean): Promise<void> {
+  await setProductActive(id, active);
+  revalidateCatalog();
+}
+export async function toggleProductTrendingAction(id: number, trending: boolean): Promise<void> {
+  await setProductTrending(id, trending);
+  revalidateCatalog();
+}
+
+// ---------------------------------------------------------------------------
+// SETTINGS actions
+// ---------------------------------------------------------------------------
+
+// Save the storefront contact/banner settings the owner can edit from /admin/settings.
+// Each value is written through lib/settings so it lands in the `settings` table.
+export async function updateSettingsAction(form: FormData): Promise<void> {
+  await setSetting('banner_message', readText(form, 'banner_message'));
+  await setSetting('support_phone', readText(form, 'support_phone'));
+  await setSetting('whatsapp_number', readText(form, 'whatsapp_number'));
+  revalidatePath('/'); // storefront banner uses these immediately
+  revalidatePath('/admin/settings');
+}

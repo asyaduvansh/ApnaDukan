@@ -22,6 +22,10 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
+# Admin-uploaded product images (runtime data) — keep the folder, not the files
+/public/uploads/*
+!/public/uploads/.gitkeep
+
 # OS / editor cruft
 .DS_Store
 *.pem

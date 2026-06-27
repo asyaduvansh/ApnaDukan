@@ -1,0 +1,2 @@
+# Admin-uploaded product images are written here at runtime (lib/upload.ts).
+# The actual uploads are git-ignored; this file just keeps the folder in git.

@@ -94,24 +94,43 @@ Example style:
 
 ---
 
-## Current folder map (foundation)
+## Current folder map
 
 ```
 ApnaDukan/
 ├─ app/
 │  ├─ layout.tsx        # root shell; title from settings.store_name
-│  ├─ page.tsx          # foundation home page (proves the stack works)
-│  └─ globals.css       # Tailwind entry + global styles
-├─ components/          # (empty for now) reusable UI
+│  ├─ page.tsx          # storefront: Banner + Storefront (search/rows)
+│  ├─ globals.css       # Tailwind entry + global styles
+│  └─ admin/            # admin panel (NOT yet auth-protected)
+│     ├─ layout.tsx     # admin shell + nav
+│     ├─ page.tsx       # dashboard (live counts)
+│     ├─ actions.ts     # ALL admin server actions (writes go through here)
+│     ├─ products/      # list, new, [id]/edit
+│     ├─ categories/    # list + add + reorder + edit
+│     └─ settings/      # edit banner/phone/whatsapp
+├─ components/
+│  ├─ Banner.tsx        # sticky storefront banner (call + whatsapp)
+│  ├─ Storefront.tsx    # client: search + section layout
+│  ├─ CategoryRow.tsx   # reusable titled row of ProductCards
+│  ├─ ProductCard.tsx   # reusable product tile (Add comes in Phase 4)
+│  └─ admin/ProductForm.tsx  # shared add/edit product form
 ├─ lib/
 │  ├─ config.ts         # env/secret loader + SETTINGS_DEFAULTS (Layer 2)
 │  ├─ db.ts             # the ONE database access layer (pg pool + query helpers)
-│  └─ settings.ts       # typed read/write for the settings table (Layer 1)
+│  ├─ settings.ts       # typed read/write for the settings table (Layer 1)
+│  ├─ types.ts          # shared Category/Product shapes
+│  ├─ categories.ts     # category data layer
+│  ├─ products.ts       # product data layer
+│  ├─ upload.ts         # save uploaded images → public/uploads
+│  └─ format.ts         # money/phone formatting helpers
 ├─ db/
-│  └─ schema.sql        # tables (only `settings` so far)
+│  └─ schema.sql        # settings + categories + products
 ├─ scripts/
 │  ├─ migrate.ts        # runs schema.sql (safe to re-run)
-│  └─ seed.ts           # inserts SETTINGS_DEFAULTS (won't overwrite)
+│  ├─ seed.ts           # inserts SETTINGS_DEFAULTS (won't overwrite)
+│  └─ seed-catalog.ts   # OPTIONAL sample categories/products (dev only)
+├─ public/uploads/      # runtime product images (git-ignored)
 ├─ Dockerfile
 ├─ docker-compose.yml   # app + postgres
 ├─ .env.example         # template; copy to .env
@@ -130,14 +149,19 @@ phase runs before moving on. Keep this list updated as phases complete.
   `lib/config`, `lib/settings`, `settings` table + migrate/seed, README,
   `.env.example`, first git commit. No products/cart/UI yet.
 
-- **Phase 2 — Catalog data model & admin foundations**
-  Tables for `categories` and `products`. Admin panel shell at `/admin` with a
-  Settings editor (edit the `settings` table from the UI — proves the
-  config-driven rule). CRUD for categories & products. Image handling.
+- **Phase 2 — Catalog data model & admin foundations ✅ (DONE)**
+  Tables for `categories` and `products` (with auto-computed `discount`). Admin
+  panel at `/admin`: product CRUD (+ image upload, active/trending toggles),
+  category CRUD (+ reorder, type, active), and a Settings editor for
+  banner_message / support_phone / whatsapp_number. Image handling via
+  `lib/upload.ts` → `public/uploads`. Optional `db:seed:catalog` sample data.
 
-- **Phase 3 — Storefront**
-  Home page with banner + category rows, category pages, product listing,
-  search. Reusable `ProductCard`, `CategoryRow`, `Banner`. All values from DB.
+- **Phase 3 — Storefront ✅ (DONE — built alongside Phase 2)**
+  Home page with sticky `Banner` (message + tap-to-call + WhatsApp, all from
+  settings), name search, a `Trending` row, and one `CategoryRow` per category
+  in sort_order. Reusable `ProductCard` (price, struck-through MRP, auto
+  discount %, unit, Add, data-driven Out-of-stock). All values from the DB.
+  Still TODO in a later pass: dedicated category pages.
 
 - **Phase 4 — Cart & checkout (server-authoritative)**
   Cart, address capture, **server-side total recomputation** from the DB,
