@@ -9,7 +9,10 @@ delivery rules — from an admin panel, **without touching code**.
 > non-negotiable rules (config-driven, comments everywhere), the tech stack, the
 > architecture principles, and the phase plan.
 
-**Status:** Phase 1 — Foundation. (No storefront, cart, or products yet.)
+**Status:** Feature-complete MVP — storefront, cart/checkout (COD + Razorpay),
+delivery geofence, phone/Google auth, order lifecycle + history/reorder, coupons,
+notifications, and an installable **PWA**. Production deploy via
+[`DEPLOY.md`](./DEPLOY.md). (Remaining: admin-panel auth.)
 
 ---
 
@@ -43,6 +46,21 @@ delivery settings — all read live from the database, proving the
 
 To stop: `Ctrl+C`, then `docker compose down` (add `-v` to also wipe the
 database volume).
+
+---
+
+## Deploy to a server (production)
+
+A separate production setup builds an optimised image and runs the app behind
+**Caddy** with **automatic HTTPS**:
+
+```bash
+cp .env.example .env   # set DOMAIN, NEXT_PUBLIC_APP_URL=https://..., ACME_EMAIL
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+The app runs database migrations automatically on startup. Full step-by-step
+instructions (DNS, HTTPS, backups, updates) are in **[`DEPLOY.md`](./DEPLOY.md)**.
 
 ---
 

@@ -155,14 +155,28 @@ ApnaDukan/
 │                       #   + users/sessions/phone_otps + coupons
 │                       #   (+ orders.razorpay_*, orders.discount/coupon_code cols)
 ├─ scripts/
-│  ├─ migrate.ts        # runs schema.sql (safe to re-run)
+│  ├─ migrate.mjs       # plain-node migration runner (dev + prod; no tsx)
+│  ├─ generate-icons.mjs# generates PWA PNG icons (no image lib) → public/icons
 │  ├─ seed.ts           # inserts SETTINGS_DEFAULTS (won't overwrite)
 │  └─ seed-catalog.ts   # OPTIONAL sample categories/products (dev only)
-├─ public/uploads/      # runtime product images (git-ignored)
-├─ Dockerfile
-├─ docker-compose.yml   # app + postgres
+├─ public/
+│  ├─ icons/            # generated PWA app icons (committed)
+│  ├─ sw.js             # service worker (offline + caching)
+│  ├─ offline.html      # offline fallback page
+│  └─ uploads/          # runtime product images (git-ignored)
+├─ docker/entrypoint.sh # prod start: migrate then `next start`
+├─ Dockerfile           # DEV image (hot reload)
+├─ Dockerfile.prod      # PROD multi-stage build
+├─ docker-compose.yml   # dev: app + postgres
+├─ docker-compose.prod.yml # prod: db + app + Caddy (auto-HTTPS)
+├─ Caddyfile            # reverse proxy + automatic HTTPS
+├─ DEPLOY.md            # VPS deployment walkthrough
 ├─ .env.example         # template; copy to .env
 └─ CLAUDE.md            # this file
+
+(also: app/manifest.webmanifest, app/api/health, app/loading.tsx,
+ app/error.tsx, app/global-error.tsx, app/not-found.tsx, route-level loading.tsx;
+ components/pwa/ServiceWorkerRegister, components/ui/{ToastProvider,Skeleton})
 ```
 
 ---
@@ -228,9 +242,20 @@ phase runs before moving on. Keep this list updated as phases complete.
   Dev OTP mode shows the code on screen when no SMS gateway is set
   (`SMS_PROVIDER_CONFIGURED`). Still TODO: protect the **admin** panel.
 
-- **Phase 8 — PWA & polish**
-  Manifest, icons, service worker, "Add to Home Screen", offline niceties,
-  performance pass.
+- **Phase 8 — PWA, polish & production deploy ✅ (DONE)**
+  PWA: generated app icons (`scripts/generate-icons.mjs` → `public/icons`),
+  dynamic manifest (`/manifest.webmanifest`, name from `settings`), service
+  worker (`public/sw.js`: network-first navigations + offline fallback,
+  cache-first static), `ServiceWorkerRegister` (prod only), theme/apple metadata
+  → installable "Add to Home Screen". Polish: route `loading.tsx` skeletons,
+  `error.tsx`/`global-error.tsx`/`not-found.tsx`, a toast system
+  (`components/ui/ToastProvider`) wired to add-to-cart/reorder/checkout, lazy
+  images. Production: `Dockerfile.prod` (multi-stage build, runs migrations via
+  plain-node `scripts/migrate.mjs` then `next start`), `docker-compose.prod.yml`
+  (db + app + **Caddy auto-HTTPS**), `/api/health`, and `DEPLOY.md` (VPS
+  walkthrough). NOTE: `requireEnv` tolerates `next build` (no runtime env), and
+  root-layout metadata falls back to the default name when the DB is unreachable
+  at build.
 
 - **Phase 9 — Order lifecycle & convenience ✅ (DONE)**
   Lifecycle in `lib/orderStatus` (Placed → Packed → Out for delivery →

@@ -19,9 +19,15 @@
 
 // Small helper: read a REQUIRED env var and fail loudly if it is missing.
 // Failing fast at startup is better than getting a confusing error later.
+//
+// EXCEPTION: during `next build` there is no runtime environment (no DB URL,
+// no secrets), but Next still imports this module to analyse routes. The value
+// isn't actually USED at build time, so we return '' instead of throwing — that
+// keeps `next build` working while still failing fast at real runtime.
 function requireEnv(name: string): string {
   const value = process.env[name];
   if (!value || value.trim() === '') {
+    if (process.env.NEXT_PHASE === 'phase-production-build') return '';
     throw new Error(
       `Missing required environment variable "${name}". ` +
         `Add it to your .env file (see .env.example).`,

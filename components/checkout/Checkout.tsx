@@ -19,6 +19,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useCart } from '@/components/cart/CartProvider';
 import { useCartSummary } from '@/components/cart/useCartSummary';
+import { useToast } from '@/components/ui/ToastProvider';
 import { createAddressAction, placeOrderAction, verifyPaymentAction } from '@/app/cart/actions';
 import { formatMoney } from '@/lib/format';
 import type { Address } from '@/lib/addresses';
@@ -58,6 +59,7 @@ export default function Checkout({
   const router = useRouter();
   const { items, clear, couponCode } = useCart();
   const { summary, loading } = useCartSummary();
+  const { push } = useToast();
 
   // Pre-select the default (or first) address.
   const defaultAddressId = addresses.find((a) => a.is_default)?.id ?? addresses[0]?.id ?? null;
@@ -128,6 +130,7 @@ export default function Checkout({
     }
     if (!result.ok) {
       setError(result.error);
+      push(result.error, 'error'); // also surface as a toast
       setPlacing(false);
       return;
     }

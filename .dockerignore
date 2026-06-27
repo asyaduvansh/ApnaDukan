@@ -6,6 +6,10 @@ node_modules
 .env
 .env.local
 npm-debug.log*
-Dockerfile
+# Local runtime uploads shouldn't bloat the image (a volume holds them in prod).
+public/uploads
+# Docs / dev-only compose don't belong in the build context.
 docker-compose.yml
 README.md
+DEPLOY.md
+*.tsbuildinfo

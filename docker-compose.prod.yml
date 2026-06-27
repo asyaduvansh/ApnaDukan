@@ -1,0 +1,84 @@
+# docker-compose.prod.yml — PRODUCTION stack for a server / VPS.
+#
+# Differences from the dev compose (docker-compose.yml):
+#   - app is built from Dockerfile.prod (optimised build, runs migrations on start)
+#   - NO source bind-mount / hot reload; the image is self-contained
+#   - a Caddy service terminates HTTPS and reverse-proxies to the app
+#   - the database is NOT exposed to the host; only Caddy publishes ports 80/443
+#
+# Run it:   docker compose -f docker-compose.prod.yml up -d --build
+# See DEPLOY.md for the full server walkthrough.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-apnadukan}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-apnadukan}
+      POSTGRES_DB: ${POSTGRES_DB:-apnadukan}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-apnadukan}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Note: no `ports:` — the DB is reachable only inside the compose network.
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Inside the network the DB host is the service name `db`.
+      DATABASE_URL: postgres://${POSTGRES_USER:-apnadukan}:${POSTGRES_PASSWORD:-apnadukan}@db:5432/${POSTGRES_DB:-apnadukan}
+      # Public URL = your HTTPS domain (used for OAuth redirects, payment receipts).
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-https://${DOMAIN}}
+      # All third-party secrets come from your .env (never committed).
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      OLA_MAPS_API_KEY: ${OLA_MAPS_API_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SMS_PROVIDER_CONFIGURED: ${SMS_PROVIDER_CONFIGURED:-false}
+      NOTIFY_PROVIDER: ${NOTIFY_PROVIDER:-}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID:-}
+    volumes:
+      # Persist admin-uploaded product images across deploys.
+      - uploads:/app/public/uploads
+    healthcheck:
+      # Uses the /api/health route (checks the DB connection too).
+      test: ['CMD-SHELL', 'wget --spider -q http://localhost:3000/api/health || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    # No `ports:` — only Caddy talks to the app, over the internal network.
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp' # HTTP/3
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates (must persist!)
+      - caddy_config:/config
+
+volumes:
+  db_data:
+  uploads:
+  caddy_data:
+  caddy_config:

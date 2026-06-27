@@ -15,6 +15,7 @@
 import type { Product } from '@/lib/types';
 import { formatMoney } from '@/lib/format';
 import { useCart } from './cart/CartProvider';
+import { useToast } from './ui/ToastProvider';
 
 interface ProductCardProps {
   product: Product;
@@ -24,7 +25,14 @@ interface ProductCardProps {
 export default function ProductCard({ product, currencySymbol }: ProductCardProps) {
   // Read this product's current quantity and the cart mutators.
   const { getQty, add, setQty } = useCart();
+  const { push } = useToast(); // brief feedback when adding to the cart
   const qty = getQty(product.id);
+
+  // Add to cart and show a quick confirmation toast.
+  const addToCart = () => {
+    add(product.id);
+    push(`${product.name} added to cart`, 'success');
+  };
 
   // Whether this item can be bought right now (data-driven).
   const inStock = product.stock > 0;
@@ -49,6 +57,10 @@ export default function ProductCard({ product, currencySymbol }: ProductCardProp
           <img
             src={product.image_url}
             alt={product.name}
+            // Lazy-load + async-decode so off-screen product images don't block
+            // the first paint (faster storefront on mobile).
+            loading="lazy"
+            decoding="async"
             className={`h-full w-full object-contain ${inStock ? '' : 'opacity-40'}`}
           />
         ) : (
@@ -79,10 +91,10 @@ export default function ProductCard({ product, currencySymbol }: ProductCardProp
             Out of stock
           </span>
         ) : qty === 0 ? (
-          // Not in cart yet → a single Add button.
+          // Not in cart yet → a single Add button (shows a toast).
           <button
             type="button"
-            onClick={() => add(product.id)}
+            onClick={addToCart}
             className="w-full rounded-lg border border-emerald-600 bg-emerald-50 py-1 text-xs font-bold text-emerald-700 active:bg-emerald-100"
           >
             ADD

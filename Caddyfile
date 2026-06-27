@@ -1,0 +1,19 @@
+# Caddyfile — reverse proxy + automatic HTTPS for production.
+#
+# Caddy obtains and renews a free Let's Encrypt certificate for your domain
+# AUTOMATICALLY (no manual certbot). It then proxies traffic to the Next.js app
+# container on port 3000. Set DOMAIN (and optionally ACME_EMAIL) in your .env.
+
+{
+	# Email used by Let's Encrypt for expiry notices (optional but recommended).
+	email {$ACME_EMAIL}
+}
+
+# Your public domain. Caddy serves HTTPS here and redirects HTTP→HTTPS for free.
+{$DOMAIN} {
+	# Compress responses for faster mobile loads.
+	encode zstd gzip
+
+	# Forward everything to the app container (service name "app").
+	reverse_proxy app:3000
+}

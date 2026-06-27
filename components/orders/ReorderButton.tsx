@@ -12,38 +12,37 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/components/cart/CartProvider';
+import { useToast } from '@/components/ui/ToastProvider';
 import { getReorderItemsAction } from '@/app/cart/actions';
 
 export default function ReorderButton({ orderId }: { orderId: number }) {
   const router = useRouter();
   const { setQty } = useCart();
+  const { push } = useToast();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function handleReorder() {
     setBusy(true);
-    setError(null);
     const result = await getReorderItemsAction(orderId);
     if (!result.ok || !result.items) {
-      setError(result.error ?? 'Could not reorder.');
+      // Surface the failure as an error toast.
+      push(result.error ?? 'Could not reorder.', 'error');
       setBusy(false);
       return;
     }
     // Set each product's quantity in the cart, then head to the cart.
     for (const item of result.items) setQty(item.productId, item.qty);
+    push('Items added — review your cart', 'success');
     router.push('/cart');
   }
 
   return (
-    <div>
-      <button
-        onClick={handleReorder}
-        disabled={busy}
-        className="rounded-lg border border-emerald-600 px-3 py-1.5 text-xs font-semibold text-emerald-700 disabled:opacity-50"
-      >
-        {busy ? 'Adding…' : '↻ Reorder'}
-      </button>
-      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
-    </div>
+    <button
+      onClick={handleReorder}
+      disabled={busy}
+      className="rounded-lg border border-emerald-600 px-3 py-1.5 text-xs font-semibold text-emerald-700 disabled:opacity-50"
+    >
+      {busy ? 'Adding…' : '↻ Reorder'}
+    </button>
   );
 }
