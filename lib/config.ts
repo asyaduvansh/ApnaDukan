@@ -43,6 +43,15 @@ function optionalEnv(name: string, fallback: string): string {
   return value && value.trim() !== '' ? value : fallback;
 }
 
+// Small helper: read a COMMA-SEPARATED env var into a trimmed, non-empty list.
+// Used for the admin allowlists (ADMIN_PHONES / ADMIN_EMAILS).
+function listEnv(name: string): string[] {
+  return optionalEnv(name, '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 /**
  * The single, typed config object for the whole app.
  *
@@ -84,6 +93,15 @@ export const config = {
   // Whether a real SMS gateway is wired up. When false we run in DEV OTP mode
   // (the login code is surfaced on screen instead of being texted).
   smsConfigured: optionalEnv('SMS_PROVIDER_CONFIGURED', 'false') === 'true',
+
+  // Who is allowed into the admin panel. A logged-in user counts as an admin if
+  // their phone is in ADMIN_PHONES or their (Google) email is in ADMIN_EMAILS.
+  // This is config-driven so the owner designates admins from the environment,
+  // with no code change — and the panel stays locked until at least one is set.
+  admin: {
+    phones: listEnv('ADMIN_PHONES'),
+    emails: listEnv('ADMIN_EMAILS'),
+  },
 
   // Order-status notifications. `provider` chooses HOW we notify the customer:
   //   ''               → disabled (skip silently — the default).

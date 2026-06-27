@@ -10,10 +10,13 @@ import ProductForm from '@/components/admin/ProductForm';
 import { getCategories } from '@/lib/categories';
 import { getSetting } from '@/lib/settings';
 import { createProductAction } from '../../actions';
+import { assertAdminAccess } from '@/lib/admin';
 
 export const dynamic = 'force-dynamic';
 
 export default async function NewProductPage() {
+  // Block non-admins before any data loads (see lib/admin).
+  await assertAdminAccess();
   const [categories, currencySymbol] = await Promise.all([
     getCategories(),
     getSetting('currency_symbol'),

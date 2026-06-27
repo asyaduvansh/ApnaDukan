@@ -10,9 +10,9 @@ delivery rules — from an admin panel, **without touching code**.
 > architecture principles, and the phase plan.
 
 **Status:** Feature-complete MVP — storefront, cart/checkout (COD + Razorpay),
-delivery geofence, phone/Google auth, order lifecycle + history/reorder, coupons,
-notifications, and an installable **PWA**. Production deploy via
-[`DEPLOY.md`](./DEPLOY.md). (Remaining: admin-panel auth.)
+delivery geofence, phone/Google auth (customer **and** admin-allowlist), order
+lifecycle + history/reorder, coupons, notifications, and an installable **PWA**.
+Production deploy via [`DEPLOY.md`](./DEPLOY.md).
 
 ---
 

@@ -12,6 +12,7 @@ import { getSetting } from '@/lib/settings';
 import { formatMoney } from '@/lib/format';
 import { ORDER_STATUS_FLOW, ORDER_STATUS_LABELS, type OrderStatus } from '@/lib/orderStatus';
 import StatusBadge from '@/components/orders/StatusBadge';
+import { assertAdminAccess } from '@/lib/admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +28,8 @@ export default async function AdminOrdersPage({
 }: {
   searchParams: { status?: string };
 }) {
+  // Block non-admins before any data loads (see lib/admin).
+  await assertAdminAccess();
   const activeStatus = searchParams.status ?? '';
   const [orders, currencySymbol] = await Promise.all([
     getAllOrders({ status: activeStatus || undefined }),

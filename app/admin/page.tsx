@@ -12,10 +12,13 @@ import { getProducts } from '@/lib/products';
 import { getRevenueStats, getTopProducts } from '@/lib/orders';
 import { getSetting } from '@/lib/settings';
 import { formatMoney } from '@/lib/format';
+import { assertAdminAccess } from '@/lib/admin';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminDashboard() {
+  // Block non-admins before any data loads (see lib/admin).
+  await assertAdminAccess();
   // Pull catalog + sales data in parallel.
   const [categories, products, revenue, topProducts, currencySymbol] = await Promise.all([
     getCategories(),

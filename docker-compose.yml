@@ -51,6 +51,8 @@ services:
       NOTIFY_PROVIDER: ${NOTIFY_PROVIDER:-}
       WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
       WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID:-}
+      ADMIN_PHONES: ${ADMIN_PHONES:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
     ports:
       - '3000:3000'
     volumes:

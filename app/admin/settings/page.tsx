@@ -14,10 +14,13 @@
 
 import { getAllSettings } from '@/lib/settings';
 import { updateSettingsAction } from '../actions';
+import { assertAdminAccess } from '@/lib/admin';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminSettingsPage() {
+  // Block non-admins before any data loads (see lib/admin).
+  await assertAdminAccess();
   // Load every setting so each field shows its current value.
   const s = await getAllSettings();
 

@@ -1,15 +1,18 @@
 /**
  * app/admin/layout.tsx
  *
- * Shared shell for every admin screen: a header and a simple nav bar linking to
- * Products, Categories, and Settings. Wrapping all /admin/* pages keeps the
- * navigation in one place (no copy-paste per page).
- *
- * NOTE: the admin panel is NOT yet protected by a login — that comes in the Auth
- * phase. Until then, don't expose this deployment publicly.
+ * Shared chrome for the admin screens: header + nav + logout. The actual ACCESS
+ * CONTROL is enforced two ways that don't rely on this layout:
+ *   - middleware.ts redirects anonymous visitors away from /admin (edge), and
+ *   - every admin page calls assertAdminAccess() first (so non-admins are
+ *     redirected before any data loads — a layout can't stop a page rendering).
+ * So by the time this chrome renders, the visitor is a confirmed admin.
  */
 
 import Link from 'next/link';
+import { assertAdminAccess } from '@/lib/admin';
+
+export const dynamic = 'force-dynamic';
 
 // The nav links, defined once as data so the markup stays a simple loop.
 const NAV_LINKS = [
@@ -20,7 +23,11 @@ const NAV_LINKS = [
   { href: '/admin/settings', label: 'Settings' },
 ];
 
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
+export default async function AdminLayout({ children }: { children: React.ReactNode }) {
+  // Guard the chrome too, so admin nav doesn't even render for non-admins. The
+  // pages also guard themselves (a layout alone can't stop a page rendering).
+  await assertAdminAccess();
+
   return (
     <div className="min-h-screen bg-gray-100">
       {/* Admin top bar */}
@@ -29,10 +36,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <Link href="/admin" className="text-lg font-bold">
             ApnaDukan · Admin
           </Link>
-          {/* Link back to the live storefront for a quick preview. */}
-          <Link href="/" className="text-sm text-gray-300 hover:text-white">
-            View store ↗
-          </Link>
+          <div className="flex items-center gap-3 text-sm text-gray-300">
+            <Link href="/" className="hover:text-white">
+              View store ↗
+            </Link>
+            {/* Logout clears the session via the route handler. */}
+            <a href="/api/auth/logout" className="hover:text-white">
+              Logout
+            </a>
+          </div>
         </div>
 
         {/* Section nav */}
@@ -49,7 +61,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </nav>
       </header>
 
-      {/* Each admin page renders here. */}
+      {/* Each admin page renders here (only for confirmed admins). */}
       <main className="mx-auto max-w-3xl px-4 py-6">{children}</main>
     </div>
   );

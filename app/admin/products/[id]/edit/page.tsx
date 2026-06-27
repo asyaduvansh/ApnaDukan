@@ -13,6 +13,7 @@ import { getProductById } from '@/lib/products';
 import { getCategories } from '@/lib/categories';
 import { getSetting } from '@/lib/settings';
 import { updateProductAction } from '../../../actions';
+import { assertAdminAccess } from '@/lib/admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,8 @@ export default async function EditProductPage({
 }: {
   params: { id: string };
 }) {
+  // Block non-admins before any data loads (see lib/admin).
+  await assertAdminAccess();
   // The id comes from the URL as a string; turn it into a number to look up.
   const id = Number(params.id);
   const [product, categories, currencySymbol] = await Promise.all([

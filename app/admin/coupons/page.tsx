@@ -11,10 +11,13 @@ import { getCoupons } from '@/lib/coupons';
 import { getSetting } from '@/lib/settings';
 import { formatMoney } from '@/lib/format';
 import { createCouponAction, toggleCouponActiveAction, deleteCouponAction } from '../actions';
+import { assertAdminAccess } from '@/lib/admin';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminCouponsPage() {
+  // Block non-admins before any data loads (see lib/admin).
+  await assertAdminAccess();
   const [coupons, currencySymbol] = await Promise.all([getCoupons(), getSetting('currency_symbol')]);
 
   return (

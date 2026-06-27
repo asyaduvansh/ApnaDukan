@@ -15,10 +15,13 @@ import { formatMoney } from '@/lib/format';
 import { ADMIN_SETTABLE_STATUSES, ORDER_STATUS_LABELS, type OrderStatus } from '@/lib/orderStatus';
 import StatusBadge from '@/components/orders/StatusBadge';
 import { updateOrderStatusAction } from '../../actions';
+import { assertAdminAccess } from '@/lib/admin';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminOrderDetailPage({ params }: { params: { id: string } }) {
+  // Block non-admins before any data loads (see lib/admin).
+  await assertAdminAccess();
   const id = Number(params.id);
   const [result, currencySymbol] = await Promise.all([
     getAdminOrderById(id),

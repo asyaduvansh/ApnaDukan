@@ -8,12 +8,15 @@
 
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/session';
+import { isAdminUser } from '@/lib/admin';
 
 export default async function AccountBar() {
   const user = await getCurrentUser();
 
   // A friendly label: prefer name, fall back to phone, then a generic greeting.
   const greeting = user ? user.name || user.phone || 'there' : null;
+  // Show an Admin shortcut only to allowlisted admins.
+  const showAdmin = isAdminUser(user);
 
   return (
     <div className="bg-gray-900 text-white">
@@ -22,6 +25,12 @@ export default async function AccountBar() {
           <>
             <span>Hi, {greeting}</span>
             <span className="flex items-center gap-3">
+              {/* Admins get a shortcut into the panel. */}
+              {showAdmin && (
+                <Link href="/admin" className="font-medium text-emerald-300 hover:text-emerald-200">
+                  Admin
+                </Link>
+              )}
               {/* Quick link to the customer's order history. */}
               <Link href="/orders" className="font-medium text-gray-300 hover:text-white">
                 My orders

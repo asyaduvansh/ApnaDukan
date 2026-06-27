@@ -38,6 +38,7 @@ import { updateOrderStatus } from '@/lib/orders';
 import { isAdminSettableStatus } from '@/lib/orderStatus';
 import { notifyOrderStatusChange } from '@/lib/notify';
 import { createCoupon, setCouponActive, deleteCoupon, type CouponType } from '@/lib/coupons';
+import { requireAdmin } from '@/lib/admin';
 
 // ---------------------------------------------------------------------------
 // Small form-parsing helpers (kept here so each action stays readable).
@@ -89,6 +90,7 @@ function revalidateCatalog(): void {
 
 // Create a category from the "add category" form on the categories page.
 export async function createCategoryAction(form: FormData): Promise<void> {
+  await requireAdmin();
   await createCategory({
     name: readText(form, 'name'),
     type: readCategoryType(form),
@@ -100,6 +102,7 @@ export async function createCategoryAction(form: FormData): Promise<void> {
 
 // Update a category (rename / change type / icon / active) — id is bound in.
 export async function updateCategoryAction(id: number, form: FormData): Promise<void> {
+  await requireAdmin();
   await updateCategory(id, {
     name: readText(form, 'name'),
     type: readCategoryType(form),
@@ -111,18 +114,21 @@ export async function updateCategoryAction(id: number, form: FormData): Promise<
 
 // Delete a category (its products survive, just uncategorised).
 export async function deleteCategoryAction(id: number): Promise<void> {
+  await requireAdmin();
   await deleteCategory(id);
   revalidateCatalog();
 }
 
 // Quick show/hide toggle from the list. The new value is passed in directly.
 export async function toggleCategoryActiveAction(id: number, active: boolean): Promise<void> {
+  await requireAdmin();
   await setCategoryActive(id, active);
   revalidateCatalog();
 }
 
 // Reorder via the up/down arrows in the list.
 export async function moveCategoryAction(id: number, direction: 'up' | 'down'): Promise<void> {
+  await requireAdmin();
   await moveCategory(id, direction);
   revalidateCatalog();
 }
@@ -158,6 +164,7 @@ async function readProductInput(form: FormData): Promise<ProductInput> {
 
 // Create a product, then go back to the product list.
 export async function createProductAction(form: FormData): Promise<void> {
+  await requireAdmin();
   await createProduct(await readProductInput(form));
   revalidateCatalog();
   redirect('/admin/products');
@@ -165,6 +172,7 @@ export async function createProductAction(form: FormData): Promise<void> {
 
 // Update a product (id bound in), then go back to the product list.
 export async function updateProductAction(id: number, form: FormData): Promise<void> {
+  await requireAdmin();
   await updateProduct(id, await readProductInput(form));
   revalidateCatalog();
   redirect('/admin/products');
@@ -172,16 +180,19 @@ export async function updateProductAction(id: number, form: FormData): Promise<v
 
 // Delete a product from the list.
 export async function deleteProductAction(id: number): Promise<void> {
+  await requireAdmin();
   await deleteProduct(id);
   revalidateCatalog();
 }
 
 // Quick toggles from the product list (active / trending). New value passed in.
 export async function toggleProductActiveAction(id: number, active: boolean): Promise<void> {
+  await requireAdmin();
   await setProductActive(id, active);
   revalidateCatalog();
 }
 export async function toggleProductTrendingAction(id: number, trending: boolean): Promise<void> {
+  await requireAdmin();
   await setProductTrending(id, trending);
   revalidateCatalog();
 }
@@ -196,6 +207,7 @@ export async function toggleProductTrendingAction(id: number, trending: boolean)
 // the geofence — e.g. changing delivery_radius_km here (5 → 7 → 10) instantly
 // changes who we deliver to, with NO code change.
 export async function updateSettingsAction(form: FormData): Promise<void> {
+  await requireAdmin();
   // The list of settings keys this screen is allowed to write. We only save a
   // key if it was actually present in the submitted form.
   const editableKeys: SettingKey[] = [
@@ -242,6 +254,7 @@ export async function updateSettingsAction(form: FormData): Promise<void> {
  * bound in from the button the owner clicks.
  */
 export async function updateOrderStatusAction(orderId: number, status: string): Promise<void> {
+  await requireAdmin();
   // Defensive: only allow the statuses the admin UI is meant to set.
   if (!isAdminSettableStatus(status)) return;
 
@@ -265,6 +278,7 @@ export async function updateOrderStatusAction(orderId: number, status: string): 
 
 // Create a coupon from the admin form. expiry is optional (blank = never expires).
 export async function createCouponAction(form: FormData): Promise<void> {
+  await requireAdmin();
   const type = (form.get('type') ?? 'flat').toString() === 'percent' ? 'percent' : 'flat';
   const expiryRaw = (form.get('expiry') ?? '').toString().trim();
 
@@ -281,10 +295,12 @@ export async function createCouponAction(form: FormData): Promise<void> {
 
 // Toggle a coupon on/off, or delete it.
 export async function toggleCouponActiveAction(id: number, active: boolean): Promise<void> {
+  await requireAdmin();
   await setCouponActive(id, active);
   revalidatePath('/admin/coupons');
 }
 export async function deleteCouponAction(id: number): Promise<void> {
+  await requireAdmin();
   await deleteCoupon(id);
   revalidatePath('/admin/coupons');
 }

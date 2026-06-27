@@ -16,10 +16,13 @@ import {
   toggleProductActiveAction,
   toggleProductTrendingAction,
 } from '../actions';
+import { assertAdminAccess } from '@/lib/admin';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AdminProductsPage() {
+  // Block non-admins before any data loads (see lib/admin).
+  await assertAdminAccess();
   // Load the full catalog plus the currency symbol (from settings, not hardcoded).
   const [products, categories, currencySymbol] = await Promise.all([
     getProducts(),

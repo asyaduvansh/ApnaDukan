@@ -107,10 +107,23 @@ Health check: `https://your-domain/api/health` should return `{"status":"ok"}`.
 
 ## 5. First-run setup
 
-The schema is migrated automatically. To log in as the shop owner and start
-adding products, just open **/admin** (see the note on admin access below) and
-use the Settings screen to set your store name, contact numbers, delivery radius,
-and **store latitude/longitude** (so the delivery geofence works).
+The schema is migrated automatically.
+
+**Make yourself an admin:** set `ADMIN_PHONES` (and/or `ADMIN_EMAILS`) in `.env`
+to the phone/email you'll log in with, then restart:
+
+```ini
+ADMIN_PHONES=+91XXXXXXXXXX
+```
+
+```bash
+docker compose -f docker-compose.prod.yml up -d
+```
+
+Now open **/admin**, log in with that phone (or Google email), and use the
+Settings screen to set your store name, contact numbers, delivery radius, and
+**store latitude/longitude** (so the delivery geofence works). The panel is
+locked to the allowlist — everyone else is blocked.
 
 Optionally load sample products for a quick look:
 
@@ -148,9 +161,10 @@ Copy that file off the server regularly (e.g. `scp`, or a cron + object storage)
 
 ## Notes & troubleshooting
 
-- **Admin panel is not password-protected yet** (planned). Until it is, do not
-  share the `/admin` URL, and consider restricting it (e.g. a Caddy basicauth
-  block or a firewall rule) on a public deployment.
+- **Admin panel** is protected by login + an allowlist (`ADMIN_PHONES` /
+  `ADMIN_EMAILS`). If `/admin` says "access denied", the logged-in account isn't
+  on the allowlist — add it to `.env` and restart. If it sends you to log in,
+  you have no session cookie yet.
 - **HTTPS not issuing?** Confirm DNS points at the server and ports **80/443**
   are open in the firewall/security group. Watch `docker compose ... logs caddy`.
 - **Ola Maps / Razorpay / Google** are all optional — leave their keys blank and

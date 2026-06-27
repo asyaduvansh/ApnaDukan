@@ -107,8 +107,9 @@ ApnaDukan/
 │  ├─ order/[id]/       # order-success page (owner-scoped)
 │  ├─ orders/           # customer order history + [id] tracking timeline
 │  ├─ login/            # phone-OTP login page + actions
+│  ├─ admin-denied/     # shown to logged-in non-admins (outside /admin)
 │  ├─ api/auth/         # google/start, google/callback, logout (route handlers)
-│  └─ admin/            # admin panel (NOT yet auth-protected — Phase 7 TODO)
+│  └─ admin/            # admin panel (login + allowlist protected)
 │     ├─ layout.tsx     # admin shell + nav
 │     ├─ page.tsx       # dashboard (counts + daily revenue + top sellers)
 │     ├─ actions.ts     # ALL admin server actions (writes go through here)
@@ -140,6 +141,7 @@ ApnaDukan/
 │  ├─ notify.ts         # pluggable status notifications (skips if unconfigured)
 │  ├─ user.ts           # identity helpers (now backed by the logged-in session)
 │  ├─ session.ts        # login sessions (DB-backed, httpOnly cookie)
+│  ├─ admin.ts          # admin allowlist + guards (assertAdminAccess/requireAdmin)
 │  ├─ users.ts          # users data layer (phone / Google)
 │  ├─ otp.ts            # phone OTP create/verify (hashed, single-use)
 │  ├─ sms.ts            # OTP delivery seam (DEV mode reveals code; plug a gateway)
@@ -164,6 +166,7 @@ ApnaDukan/
 │  ├─ sw.js             # service worker (offline + caching)
 │  ├─ offline.html      # offline fallback page
 │  └─ uploads/          # runtime product images (git-ignored)
+├─ middleware.ts        # edge gate: redirect anonymous away from /admin
 ├─ docker/entrypoint.sh # prod start: migrate then `next start`
 ├─ Dockerfile           # DEV image (hot reload)
 ├─ Dockerfile.prod      # PROD multi-stage build
@@ -234,13 +237,20 @@ phase runs before moving on. Keep this list updated as phases complete.
   'awaiting_payment' until verified. All keys via env (`lib/config`); offline
   when keys absent (COD-only). Still TODO: owner order view in admin.
 
-- **Phase 7 — Auth ✅ (DONE — customers; admin still open)**
+- **Phase 7 — Auth ✅ (DONE — customers AND admin)**
   Phone OTP (`lib/otp` + DB sessions in `lib/session`) and Google OAuth
   (`/api/auth/google/*`). Users in `users` table; login at `/login`; logout at
   `/api/auth/logout`; greeting via `AccountBar`. **Checkout is login-gated**
   (`/checkout` redirects to `/login?next=…`; write actions require a user).
   Dev OTP mode shows the code on screen when no SMS gateway is set
-  (`SMS_PROVIDER_CONFIGURED`). Still TODO: protect the **admin** panel.
+  (`SMS_PROVIDER_CONFIGURED`).
+  **Admin panel is now protected** (`lib/admin`): admin = a logged-in user whose
+  phone/email is in `ADMIN_PHONES` / `ADMIN_EMAILS` (config-driven; panel stays
+  locked until set). Enforced in THREE layers: `middleware.ts` (edge redirect for
+  anonymous), `assertAdminAccess()` at the top of every admin page (redirects
+  non-admins to `/admin-denied` before any data loads — a layout alone can't stop
+  a page rendering), and `requireAdmin()` in every admin server action (the real
+  write boundary). Non-admins never see admin data.
 
 - **Phase 8 — PWA, polish & production deploy ✅ (DONE)**
   PWA: generated app icons (`scripts/generate-icons.mjs` → `public/icons`),

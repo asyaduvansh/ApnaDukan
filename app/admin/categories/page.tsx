@@ -17,6 +17,7 @@ import {
   deleteCategoryAction,
   moveCategoryAction,
 } from '../actions';
+import { assertAdminAccess } from '@/lib/admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +25,8 @@ export const dynamic = 'force-dynamic';
 const TYPE_OPTIONS = ['permanent', 'seasonal', 'trending'] as const;
 
 export default async function AdminCategoriesPage() {
+  // Block non-admins before any data loads (see lib/admin).
+  await assertAdminAccess();
   // Full list in display order (admin sees inactive ones too).
   const categories = await getCategories();
 
