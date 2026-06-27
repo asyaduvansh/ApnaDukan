@@ -105,23 +105,27 @@ ApnaDukan/
 │  ├─ cart/             # page.tsx (cart) + actions.ts (cart/checkout/payment actions)
 │  ├─ checkout/         # page.tsx (login-gated; per-address geofence → Checkout)
 │  ├─ order/[id]/       # order-success page (owner-scoped)
+│  ├─ orders/           # customer order history + [id] tracking timeline
 │  ├─ login/            # phone-OTP login page + actions
 │  ├─ api/auth/         # google/start, google/callback, logout (route handlers)
 │  └─ admin/            # admin panel (NOT yet auth-protected — Phase 7 TODO)
 │     ├─ layout.tsx     # admin shell + nav
-│     ├─ page.tsx       # dashboard (live counts)
+│     ├─ page.tsx       # dashboard (counts + daily revenue + top sellers)
 │     ├─ actions.ts     # ALL admin server actions (writes go through here)
+│     ├─ orders/        # order list (+ status filter) + [id] status change
 │     ├─ products/      # list, new, [id]/edit
 │     ├─ categories/    # list + add + reorder + edit
-│     └─ settings/      # edit banner/phone/whatsapp
+│     ├─ coupons/       # coupon CRUD (create/toggle/delete)
+│     └─ settings/      # banner/contact + delivery/geofence settings
 ├─ components/
 │  ├─ Banner.tsx        # sticky storefront banner (call + whatsapp)
 │  ├─ Storefront.tsx    # client: search + section layout
 │  ├─ CategoryRow.tsx   # reusable titled row of ProductCards
 │  ├─ ProductCard.tsx   # reusable product tile (Add/qty → cart)
 │  ├─ cart/             # CartProvider, CartButton, useCartSummary (client)
-│  ├─ checkout/Checkout.tsx  # client: address + geofence + payment (COD/Razorpay)
+│  ├─ checkout/Checkout.tsx  # client: address + geofence + payment + coupon
 │  ├─ auth/             # LoginForm (client), AccountBar (server)
+│  ├─ orders/           # StatusBadge, StatusTimeline, ReorderButton
 │  └─ admin/ProductForm.tsx  # shared add/edit product form
 ├─ lib/
 │  ├─ config.ts         # env/secret loader + SETTINGS_DEFAULTS (Layer 2)
@@ -130,7 +134,10 @@ ApnaDukan/
 │  ├─ types.ts          # shared Category/Product shapes
 │  ├─ categories.ts     # category data layer
 │  ├─ products.ts       # product data layer
-│  ├─ cart.ts           # SERVER cart pricing (recompute totals from DB)
+│  ├─ cart.ts           # SERVER cart pricing (totals + coupon discount from DB)
+│  ├─ orderStatus.ts    # client-safe order lifecycle (flow + labels)
+│  ├─ coupons.ts        # coupon data layer + server-side validateCoupon
+│  ├─ notify.ts         # pluggable status notifications (skips if unconfigured)
 │  ├─ user.ts           # identity helpers (now backed by the logged-in session)
 │  ├─ session.ts        # login sessions (DB-backed, httpOnly cookie)
 │  ├─ users.ts          # users data layer (phone / Google)
@@ -145,7 +152,8 @@ ApnaDukan/
 │  └─ format.ts         # money/phone formatting helpers
 ├─ db/
 │  └─ schema.sql        # settings/categories/products/addresses/orders/order_items
-│                       #   + users/sessions/phone_otps (+ orders.razorpay_* cols)
+│                       #   + users/sessions/phone_otps + coupons
+│                       #   (+ orders.razorpay_*, orders.discount/coupon_code cols)
 ├─ scripts/
 │  ├─ migrate.ts        # runs schema.sql (safe to re-run)
 │  ├─ seed.ts           # inserts SETTINGS_DEFAULTS (won't overwrite)
@@ -223,6 +231,20 @@ phase runs before moving on. Keep this list updated as phases complete.
 - **Phase 8 — PWA & polish**
   Manifest, icons, service worker, "Add to Home Screen", offline niceties,
   performance pass.
+
+- **Phase 9 — Order lifecycle & convenience ✅ (DONE)**
+  Lifecycle in `lib/orderStatus` (Placed → Packed → Out for delivery →
+  Delivered, + Cancelled). Admin: order list with status filter
+  (`/admin/orders`), per-order status change (`/admin/orders/[id]`), and a
+  dashboard with daily/7-day revenue + top sellers. Customer: order history
+  (`/orders`), tracking timeline (`/orders/[id]`), and one-tap **Reorder**
+  (re-adds items, cart re-prices fresh). Status changes fire a **pluggable
+  notification** (`lib/notify`: `NOTIFY_PROVIDER` = ''/log/whatsapp_cloud) that
+  **skips silently when unconfigured — never crashes**. Coupons (`coupons`
+  table + `lib/coupons`): admin CRUD (`/admin/coupons`), applied at the cart and
+  **re-validated + recomputed server-side** in `priceCart`; the discount is
+  stored on the order (`orders.discount` / `coupon_code`). Still TODO: protect
+  the admin panel (Phase 7), PWA (Phase 8).
 
 > Phase boundaries are guidance, not a cage — but never skip ahead past what the
 > user asked for in the current message.

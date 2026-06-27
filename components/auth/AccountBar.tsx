@@ -21,10 +21,16 @@ export default async function AccountBar() {
         {user ? (
           <>
             <span>Hi, {greeting}</span>
-            {/* Logout hits the route handler which clears the session. */}
-            <a href="/api/auth/logout" className="font-medium text-gray-300 hover:text-white">
-              Logout
-            </a>
+            <span className="flex items-center gap-3">
+              {/* Quick link to the customer's order history. */}
+              <Link href="/orders" className="font-medium text-gray-300 hover:text-white">
+                My orders
+              </Link>
+              {/* Logout hits the route handler which clears the session. */}
+              <a href="/api/auth/logout" className="font-medium text-gray-300 hover:text-white">
+                Logout
+              </a>
+            </span>
           </>
         ) : (
           <>

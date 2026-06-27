@@ -151,6 +151,32 @@ CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items (order_id);
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS razorpay_order_id   TEXT;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS razorpay_payment_id TEXT;
 
+-- Coupon bookkeeping on an order. `discount` is the amount taken off (computed on
+-- the SERVER at checkout from a validated coupon), `coupon_code` records which
+-- code was used. NULL/0 when no coupon was applied.
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount    NUMERIC(10, 2) NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS coupon_code TEXT;
+
+-- ---------------------------------------------------------------------------
+-- coupons — discount codes the owner creates and the customer applies at cart.
+--
+--   type 'flat'    → value is a fixed amount off (e.g. ₹50).
+--   type 'percent' → value is a percentage off (e.g. 10 = 10%).
+--   min_order      → only valid once the item subtotal reaches this amount.
+--   expiry         → optional expiry timestamp (NULL = never expires).
+--   is_active      → lets the owner switch a code off without deleting it.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS coupons (
+  id         SERIAL PRIMARY KEY,
+  code       TEXT UNIQUE NOT NULL,
+  type       TEXT NOT NULL CHECK (type IN ('flat', 'percent')),
+  value      NUMERIC(10, 2) NOT NULL CHECK (value >= 0),
+  min_order  NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  is_active  BOOLEAN NOT NULL DEFAULT TRUE,
+  expiry     TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ---------------------------------------------------------------------------
 -- users — registered customers (Phase 7 auth).
 --

@@ -24,6 +24,7 @@ import {
   createOrder,
   markOrderPaid,
   getOrderPaymentInfo,
+  getReorderItems,
   type AddressSnapshot,
 } from '@/lib/orders';
 import { getSettingBool, getSetting } from '@/lib/settings';
@@ -37,8 +38,22 @@ import {
 } from '@/lib/razorpay';
 
 // Re-price the given cart items on the server and return the full summary.
-export async function priceCartAction(items: CartItem[]) {
-  return priceCart(items);
+// An optional coupon code is validated server-side inside priceCart.
+export async function priceCartAction(items: CartItem[], couponCode?: string | null) {
+  return priceCart(items, couponCode);
+}
+
+// Re-add a past order's items to the cart ("Reorder"). Returns the product
+// ids + quantities for the LOGGED-IN user's own order; the client merges them
+// into the cart and the cart re-prices from scratch.
+export async function getReorderItemsAction(
+  orderId: number,
+): Promise<{ ok: boolean; items?: CartItem[]; error?: string }> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, error: 'Please log in.' };
+  const items = await getReorderItems(orderId, String(user.id));
+  if (items.length === 0) return { ok: false, error: 'Nothing from this order can be reordered.' };
+  return { ok: true, items };
 }
 
 /**
@@ -112,6 +127,7 @@ export async function placeOrderAction(
   items: CartItem[],
   addressId: number,
   paymentMethod: string,
+  couponCode?: string | null,
 ): Promise<PlaceOrderResult> {
   // 1) Must be logged in (signal the client to redirect to /login if not).
   const user = await getCurrentUser();
@@ -132,8 +148,8 @@ export async function placeOrderAction(
       return { ok: false, error: 'Online payment is unavailable. Please choose Cash on Delivery.' };
     }
 
-    // 3) Authoritative re-price from the DB.
-    const summary = await priceCart(items);
+    // 3) Authoritative re-price from the DB (coupon re-validated server-side).
+    const summary = await priceCart(items, couponCode);
     if (summary.lines.length === 0) {
       return { ok: false, error: 'Your cart is empty or those items are no longer available.' };
     }

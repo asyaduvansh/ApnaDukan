@@ -16,6 +16,7 @@
 
 import { getProductsByIds } from './products';
 import { getSettingNumber, getSetting } from './settings';
+import { validateCoupon } from './coupons';
 
 // What the client sends us: just an id and a quantity. No prices.
 export interface CartItem {
@@ -48,6 +49,11 @@ export interface CartSummary {
   minOrderValue: number;
   meetsMinOrder: boolean;
   itemCount: number; // total quantity across all lines
+  // Coupon outcome (server-validated). discount is the amount taken off; couponCode
+  // is the applied code (null if none/invalid); couponError explains a rejection.
+  discount: number;
+  couponCode: string | null;
+  couponError: string | null;
 }
 
 // Round to 2 decimals to avoid floating-point money artefacts (e.g. 0.1+0.2).
@@ -62,7 +68,10 @@ function round2(n: number): number {
  * dropped; quantities are clamped to the stock actually available. The result is
  * safe to both display AND charge.
  */
-export async function priceCart(items: CartItem[]): Promise<CartSummary> {
+export async function priceCart(
+  items: CartItem[],
+  couponCode?: string | null,
+): Promise<CartSummary> {
   // Keep only sane items (positive whole quantities) and collect their ids.
   const cleanItems = items
     .map((i) => ({ productId: Number(i.productId), qty: Math.floor(Number(i.qty)) }))
@@ -117,7 +126,24 @@ export async function priceCart(items: CartItem[]): Promise<CartSummary> {
       ? round2(freeDeliveryThreshold - subtotal)
       : 0;
 
-  const total = round2(subtotal + deliveryCharge);
+  // Apply a coupon if one was provided. We validate it on the SERVER against the
+  // server-computed subtotal; an invalid/expired code just yields no discount and
+  // a message (the order is never blocked by a bad coupon).
+  let discount = 0;
+  let appliedCode: string | null = null;
+  let couponError: string | null = null;
+  if (couponCode && couponCode.trim() !== '') {
+    const result = await validateCoupon(couponCode, subtotal);
+    if (result.ok) {
+      discount = result.discount;
+      appliedCode = result.code;
+    } else {
+      couponError = result.error;
+    }
+  }
+
+  // Total never drops below zero, even if a flat coupon exceeds the bill.
+  const total = Math.max(0, round2(subtotal + deliveryCharge - discount));
 
   return {
     lines,
@@ -132,5 +158,8 @@ export async function priceCart(items: CartItem[]): Promise<CartSummary> {
     // When min_order_value is 0 this is always true (no minimum enforced).
     meetsMinOrder: subtotal >= minOrderValue,
     itemCount: lines.reduce((sum, l) => sum + l.qty, 0),
+    discount,
+    couponCode: appliedCode,
+    couponError,
   };
 }

@@ -56,7 +56,7 @@ export default function Checkout({
   geocodingEnabled: boolean;
 }) {
   const router = useRouter();
-  const { items, clear } = useCart();
+  const { items, clear, couponCode } = useCart();
   const { summary, loading } = useCartSummary();
 
   // Pre-select the default (or first) address.
@@ -118,7 +118,8 @@ export default function Checkout({
     }
 
     setPlacing(true);
-    const result = await placeOrderAction(items, selectedAddressId, method);
+    // Pass the coupon so the server applies (and re-validates) the same discount.
+    const result = await placeOrderAction(items, selectedAddressId, method, couponCode);
 
     // Session expired / not logged in → go log in, then return to checkout.
     if (!result.ok && result.needsLogin) {
@@ -301,6 +302,12 @@ export default function Checkout({
         <h2 className="mb-2 font-semibold">Bill details</h2>
         <Row label="Item total" value={formatMoney(currencySymbol, summary.subtotal)} />
         <Row label="Delivery charge" value={summary.deliveryCharge === 0 ? 'FREE' : formatMoney(currencySymbol, summary.deliveryCharge)} />
+        {summary.discount > 0 && (
+          <Row
+            label={`Coupon discount${summary.couponCode ? ` (${summary.couponCode})` : ''}`}
+            value={`- ${formatMoney(currencySymbol, summary.discount)}`}
+          />
+        )}
         <div className="mt-2 flex justify-between border-t pt-2 text-base font-bold">
           <span>To pay</span>
           <span>{formatMoney(currencySymbol, summary.total)}</span>

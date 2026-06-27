@@ -13,8 +13,10 @@ import Link from 'next/link';
 
 // The nav links, defined once as data so the markup stays a simple loop.
 const NAV_LINKS = [
+  { href: '/admin/orders', label: 'Orders' },
   { href: '/admin/products', label: 'Products' },
   { href: '/admin/categories', label: 'Categories' },
+  { href: '/admin/coupons', label: 'Coupons' },
   { href: '/admin/settings', label: 'Settings' },
 ];
 

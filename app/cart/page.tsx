@@ -18,7 +18,7 @@ import { useCartSummary } from '@/components/cart/useCartSummary';
 import { formatMoney } from '@/lib/format';
 
 export default function CartPage() {
-  const { add, setQty, remove } = useCart();
+  const { add, setQty, remove, couponCode, setCouponCode } = useCart();
   const { summary, loading } = useCartSummary();
 
   // First load, before the server has priced anything.
@@ -114,6 +114,37 @@ export default function CartPage() {
         ))}
       </ul>
 
+      {/* Coupon box — apply or remove a discount code (validated on the server). */}
+      <section className="mt-2 bg-white px-4 py-3">
+        <h2 className="mb-2 text-sm font-semibold">Coupon</h2>
+        {summary.couponCode ? (
+          // A valid coupon is applied → show it with a remove button.
+          <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-sm">
+            <span className="font-medium text-emerald-700">
+              “{summary.couponCode}” applied · −{formatMoney(currencySymbol, summary.discount)}
+            </span>
+            <button onClick={() => setCouponCode('')} className="text-xs font-medium text-red-500">
+              Remove
+            </button>
+          </div>
+        ) : (
+          <div>
+            <div className="flex gap-2">
+              <input
+                value={couponCode}
+                onChange={(e) => setCouponCode(e.target.value)}
+                placeholder="Enter coupon code"
+                className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm uppercase outline-none focus:border-emerald-500"
+              />
+            </div>
+            {/* If a code is typed but invalid, the server tells us why. */}
+            {summary.couponError && couponCode && (
+              <p className="mt-1 text-xs text-red-600">{summary.couponError}</p>
+            )}
+          </div>
+        )}
+      </section>
+
       {/* Bill details */}
       <section className="mt-2 bg-white px-4 py-3 text-sm">
         <h2 className="mb-2 font-semibold">Bill details</h2>
@@ -127,6 +158,14 @@ export default function CartPage() {
           }
           highlight={summary.deliveryCharge === 0}
         />
+        {/* Coupon discount line, only when one is applied. */}
+        {summary.discount > 0 && (
+          <Row
+            label={`Coupon discount${summary.couponCode ? ` (${summary.couponCode})` : ''}`}
+            value={`- ${formatMoney(currencySymbol, summary.discount)}`}
+            highlight
+          />
+        )}
         <div className="mt-2 flex justify-between border-t pt-2 text-base font-bold">
           <span>To pay</span>
           <span>{formatMoney(currencySymbol, summary.total)}</span>

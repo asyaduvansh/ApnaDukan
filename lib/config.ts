@@ -78,6 +78,20 @@ export const config = {
   // Whether a real SMS gateway is wired up. When false we run in DEV OTP mode
   // (the login code is surfaced on screen instead of being texted).
   smsConfigured: optionalEnv('SMS_PROVIDER_CONFIGURED', 'false') === 'true',
+
+  // Order-status notifications. `provider` chooses HOW we notify the customer:
+  //   ''               → disabled (skip silently — the default).
+  //   'log'            → just log the message (handy in dev).
+  //   'whatsapp_cloud' → Meta WhatsApp Cloud API (needs the token + phone id).
+  // The seam is pluggable (lib/notify.ts), so new providers slot in without
+  // touching callers. Missing keys → we skip, never crash.
+  notify: {
+    provider: optionalEnv('NOTIFY_PROVIDER', ''),
+    whatsapp: {
+      token: optionalEnv('WHATSAPP_TOKEN', ''),
+      phoneId: optionalEnv('WHATSAPP_PHONE_ID', ''),
+    },
+  },
 } as const;
 
 /**

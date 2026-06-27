@@ -32,8 +32,12 @@ import {
   type ProductInput,
 } from '@/lib/products';
 import { saveUploadedImage } from '@/lib/upload';
-import { setSetting } from '@/lib/settings';
+import { setSetting, getSetting } from '@/lib/settings';
 import type { SettingKey } from '@/lib/config';
+import { updateOrderStatus } from '@/lib/orders';
+import { isAdminSettableStatus } from '@/lib/orderStatus';
+import { notifyOrderStatusChange } from '@/lib/notify';
+import { createCoupon, setCouponActive, deleteCoupon, type CouponType } from '@/lib/coupons';
 
 // ---------------------------------------------------------------------------
 // Small form-parsing helpers (kept here so each action stays readable).
@@ -225,4 +229,62 @@ export async function updateSettingsAction(form: FormData): Promise<void> {
 
   revalidatePath('/'); // storefront uses these immediately
   revalidatePath('/admin/settings');
+}
+
+// ---------------------------------------------------------------------------
+// ORDER status actions
+// ---------------------------------------------------------------------------
+
+/**
+ * Move an order to a new fulfilment status (Placed → Packed → Out → Delivered,
+ * or Cancelled). After the change we notify the customer — pluggable + safe, so
+ * if no notification provider is configured it just no-ops. The status string is
+ * bound in from the button the owner clicks.
+ */
+export async function updateOrderStatusAction(orderId: number, status: string): Promise<void> {
+  // Defensive: only allow the statuses the admin UI is meant to set.
+  if (!isAdminSettableStatus(status)) return;
+
+  const { updated, customerPhone } = await updateOrderStatus(orderId, status);
+  if (updated) {
+    // Tell the customer (skips silently if notifications aren't configured).
+    const storeName = await getSetting('store_name');
+    await notifyOrderStatusChange({ toPhone: customerPhone, orderId, status, storeName });
+  }
+
+  // Refresh the screens that show this order, for both admin and customer.
+  revalidatePath('/admin/orders');
+  revalidatePath(`/admin/orders/${orderId}`);
+  revalidatePath('/orders');
+  revalidatePath(`/orders/${orderId}`);
+}
+
+// ---------------------------------------------------------------------------
+// COUPON actions
+// ---------------------------------------------------------------------------
+
+// Create a coupon from the admin form. expiry is optional (blank = never expires).
+export async function createCouponAction(form: FormData): Promise<void> {
+  const type = (form.get('type') ?? 'flat').toString() === 'percent' ? 'percent' : 'flat';
+  const expiryRaw = (form.get('expiry') ?? '').toString().trim();
+
+  await createCoupon({
+    code: readText(form, 'code'),
+    type: type as CouponType,
+    value: readNumber(form, 'value'),
+    min_order: readNumber(form, 'min_order'),
+    // An <input type="date"> gives YYYY-MM-DD; store as a timestamp or null.
+    expiry: expiryRaw === '' ? null : new Date(expiryRaw).toISOString(),
+  });
+  revalidatePath('/admin/coupons');
+}
+
+// Toggle a coupon on/off, or delete it.
+export async function toggleCouponActiveAction(id: number, active: boolean): Promise<void> {
+  await setCouponActive(id, active);
+  revalidatePath('/admin/coupons');
+}
+export async function deleteCouponAction(id: number): Promise<void> {
+  await deleteCoupon(id);
+  revalidatePath('/admin/coupons');
 }

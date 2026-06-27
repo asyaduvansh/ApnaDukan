@@ -16,6 +16,7 @@ import { getOrderById } from '@/lib/orders';
 import { getUserId } from '@/lib/user';
 import { getSetting } from '@/lib/settings';
 import { formatMoney } from '@/lib/format';
+import StatusTimeline from '@/components/orders/StatusTimeline';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,11 +79,29 @@ export default async function OrderSuccessPage({
                 : formatMoney(currencySymbol, order.delivery_charge)
             }
           />
+          {order.discount > 0 && (
+            <Row
+              label={`Coupon discount${order.coupon_code ? ` (${order.coupon_code})` : ''}`}
+              value={`- ${formatMoney(currencySymbol, order.discount)}`}
+            />
+          )}
           <div className="mt-1 flex justify-between border-t pt-1 text-base font-bold">
             <span>Total</span>
             <span>{formatMoney(currencySymbol, order.total)}</span>
           </div>
         </div>
+      </section>
+
+      {/* Live tracking timeline. */}
+      <section className="mt-4 rounded-2xl bg-white p-4 shadow-sm">
+        <h2 className="mb-3 text-sm font-semibold">Track your order</h2>
+        <StatusTimeline status={order.status} />
+        <Link
+          href={`/orders/${order.id}`}
+          className="mt-3 inline-block text-xs font-medium text-emerald-700 hover:underline"
+        >
+          Open tracking page →
+        </Link>
       </section>
 
       {/* Delivery address snapshot. */}
@@ -96,13 +115,21 @@ export default async function OrderSuccessPage({
         </p>
       </section>
 
-      {/* Back to shopping. */}
-      <Link
-        href="/"
-        className="mt-6 block rounded-xl bg-emerald-600 px-4 py-3 text-center text-sm font-semibold text-white"
-      >
-        Continue shopping
-      </Link>
+      {/* Actions. */}
+      <div className="mt-6 space-y-2">
+        <Link
+          href="/"
+          className="block rounded-xl bg-emerald-600 px-4 py-3 text-center text-sm font-semibold text-white"
+        >
+          Continue shopping
+        </Link>
+        <Link
+          href="/orders"
+          className="block rounded-xl border border-gray-300 bg-white px-4 py-3 text-center text-sm font-semibold"
+        >
+          View order history
+        </Link>
+      </div>
     </main>
   );
 }

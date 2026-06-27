@@ -33,22 +33,29 @@ interface CartContextValue {
   getQty: (productId: number) => number;
   count: number; // total quantity across all items (for the cart badge)
   ready: boolean; // true once we've loaded from localStorage (avoids flicker)
+  // The coupon code the customer has applied (validated on the server when the
+  // cart is priced). Just a string we remember; the discount is never computed here.
+  couponCode: string;
+  setCouponCode: (code: string) => void;
 }
 
-// Where the cart is stored in the browser.
+// Where the cart + coupon are stored in the browser.
 const STORAGE_KEY = 'apnadukan_cart';
+const COUPON_KEY = 'apnadukan_coupon';
 
 const CartContext = createContext<CartContextValue | null>(null);
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
+  const [couponCode, setCouponCodeState] = useState('');
   const [ready, setReady] = useState(false);
 
-  // On first mount (client only), load any saved cart from localStorage.
+  // On first mount (client only), load any saved cart + coupon from localStorage.
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) setItems(JSON.parse(saved));
+      setCouponCodeState(localStorage.getItem(COUPON_KEY) ?? '');
     } catch {
       // Corrupt/blocked storage — just start with an empty cart.
     }
@@ -64,6 +71,19 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       // Ignore storage write failures (e.g. private mode quota).
     }
   }, [items, ready]);
+
+  // Persist the applied coupon code too, so it survives reloads.
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      localStorage.setItem(COUPON_KEY, couponCode);
+    } catch {
+      /* ignore */
+    }
+  }, [couponCode, ready]);
+
+  // Set/replace the applied coupon code (uppercased for consistency).
+  const setCouponCode = useCallback((code: string) => setCouponCodeState(code.trim().toUpperCase()), []);
 
   // Add one unit of a product (or increment if it's already in the cart).
   const add = useCallback((productId: number) => {
@@ -98,8 +118,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // dropped) so localStorage never holds an impossible cart.
   const replaceItems = useCallback((next: CartItem[]) => setItems(next), []);
 
-  // Empty the whole cart (used after a successful order).
-  const clear = useCallback(() => setItems([]), []);
+  // Empty the whole cart AND any applied coupon (used after a successful order).
+  const clear = useCallback(() => {
+    setItems([]);
+    setCouponCodeState('');
+  }, []);
 
   // Look up the current quantity of one product (0 if not in cart).
   const getQty = useCallback(
@@ -120,6 +143,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     getQty,
     count,
     ready,
+    couponCode,
+    setCouponCode,
   };
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

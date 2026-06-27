@@ -26,7 +26,7 @@ function sameItems(a: CartItem[], b: CartItem[]): boolean {
 }
 
 export function useCartSummary(): { summary: CartSummary | null; loading: boolean } {
-  const { items, ready, replaceItems } = useCart();
+  const { items, ready, replaceItems, couponCode } = useCart();
   const [summary, setSummary] = useState<CartSummary | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -38,7 +38,8 @@ export function useCartSummary(): { summary: CartSummary | null; loading: boolea
     const id = ++requestId.current;
     setLoading(true);
 
-    priceCartAction(items)
+    // Pass the applied coupon so the server returns the discounted total.
+    priceCartAction(items, couponCode)
       .then((result) => {
         if (id !== requestId.current) return; // a newer request has superseded us
         setSummary(result);
@@ -54,7 +55,7 @@ export function useCartSummary(): { summary: CartSummary | null; loading: boolea
       .catch(() => {
         if (id === requestId.current) setLoading(false);
       });
-  }, [items, ready, replaceItems]);
+  }, [items, ready, replaceItems, couponCode]);
 
   return { summary, loading };
 }
