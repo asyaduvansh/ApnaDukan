@@ -102,6 +102,9 @@ ApnaDukan/
 │  ├─ layout.tsx        # root shell; title from settings.store_name
 │  ├─ page.tsx          # storefront: Banner + Storefront (search/rows)
 │  ├─ globals.css       # Tailwind entry + global styles
+│  ├─ cart/             # page.tsx (cart) + actions.ts (cart/checkout actions)
+│  ├─ checkout/         # page.tsx (loads addresses → Checkout)
+│  ├─ order/[id]/       # order-success page (owner-scoped)
 │  └─ admin/            # admin panel (NOT yet auth-protected)
 │     ├─ layout.tsx     # admin shell + nav
 │     ├─ page.tsx       # dashboard (live counts)
@@ -113,19 +116,25 @@ ApnaDukan/
 │  ├─ Banner.tsx        # sticky storefront banner (call + whatsapp)
 │  ├─ Storefront.tsx    # client: search + section layout
 │  ├─ CategoryRow.tsx   # reusable titled row of ProductCards
-│  ├─ ProductCard.tsx   # reusable product tile (Add comes in Phase 4)
+│  ├─ ProductCard.tsx   # reusable product tile (Add/qty → cart)
+│  ├─ cart/             # CartProvider, CartButton, useCartSummary (client)
+│  ├─ checkout/Checkout.tsx  # client: address + payment + place order
 │  └─ admin/ProductForm.tsx  # shared add/edit product form
 ├─ lib/
 │  ├─ config.ts         # env/secret loader + SETTINGS_DEFAULTS (Layer 2)
-│  ├─ db.ts             # the ONE database access layer (pg pool + query helpers)
+│  ├─ db.ts             # the ONE database access layer (pool, query, withTransaction)
 │  ├─ settings.ts       # typed read/write for the settings table (Layer 1)
 │  ├─ types.ts          # shared Category/Product shapes
 │  ├─ categories.ts     # category data layer
 │  ├─ products.ts       # product data layer
+│  ├─ cart.ts           # SERVER cart pricing (recompute totals from DB)
+│  ├─ user.ts           # temporary guest-id cookie (until Phase 7 auth)
+│  ├─ addresses.ts      # address data layer
+│  ├─ orders.ts         # order data layer (transactional create + snapshots)
 │  ├─ upload.ts         # save uploaded images → public/uploads
 │  └─ format.ts         # money/phone formatting helpers
 ├─ db/
-│  └─ schema.sql        # settings + categories + products
+│  └─ schema.sql        # settings + categories + products + addresses/orders/order_items
 ├─ scripts/
 │  ├─ migrate.ts        # runs schema.sql (safe to re-run)
 │  ├─ seed.ts           # inserts SETTINGS_DEFAULTS (won't overwrite)
@@ -163,9 +172,17 @@ phase runs before moving on. Keep this list updated as phases complete.
   discount %, unit, Add, data-driven Out-of-stock). All values from the DB.
   Still TODO in a later pass: dedicated category pages.
 
-- **Phase 4 — Cart & checkout (server-authoritative)**
-  Cart, address capture, **server-side total recomputation** from the DB,
-  delivery charge / free-delivery threshold / min-order logic from `settings`.
+- **Phase 4 — Cart & checkout (server-authoritative) ✅ (DONE — COD only)**
+  localStorage cart (ids + qty only) via `CartProvider`; `lib/cart.priceCart`
+  recomputes subtotal/delivery/total on the SERVER from DB prices (client never
+  sends a price). Free-delivery threshold, delivery_charge, min_order_value all
+  read from `settings`; live "Add ₹X for FREE delivery" nudge. Checkout: saved
+  addresses + add-address, COD payment (UPI/card disabled). `placeOrderAction`
+  re-prices, validates, and writes `orders` + `order_items` (+ stock decrement)
+  in one transaction; `*_snapshot` fields preserve historical name/price.
+  Order-success page at `/order/[id]`, scoped to the owner. NOTE: identity is a
+  temporary guest-id cookie (`ad_uid`, lib/user.ts) until Phase 7 auth.
+  Still TODO: UPI/card (Phase 6), admin order view (Phase 6).
 
 - **Phase 5 — Delivery geofence (Ola Maps)**
   Check the customer's location against `store_lat/lng` + `delivery_radius_km`.

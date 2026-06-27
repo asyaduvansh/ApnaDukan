@@ -10,7 +10,7 @@
  * See CLAUDE.md → "Architecture principles".
  */
 
-import { Pool, type QueryResultRow } from 'pg';
+import { Pool, type PoolClient, type QueryResultRow } from 'pg';
 import { config } from './config';
 
 /**
@@ -61,4 +61,38 @@ export async function queryOne<T extends QueryResultRow = QueryResultRow>(
 ): Promise<T | null> {
   const rows = await query<T>(text, params);
   return rows[0] ?? null;
+}
+
+/**
+ * Run several statements as ONE all-or-nothing transaction.
+ *
+ * We need this for placing an order: inserting the order, its items, and
+ * decrementing stock must ALL succeed together — if any step fails, none of it
+ * should be saved. The callback receives a dedicated client; use `client.query`
+ * for every statement inside it. On error we ROLLBACK; on success we COMMIT.
+ *
+ * Example:
+ *   await withTransaction(async (client) => {
+ *     const o = await client.query('INSERT INTO orders ... RETURNING id', [...]);
+ *     await client.query('INSERT INTO order_items ...', [...]);
+ *   });
+ */
+export async function withTransaction<T>(
+  fn: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    // Undo every change made so far in this transaction, then re-throw so the
+    // caller knows it failed.
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    // Always hand the connection back to the pool, success or failure.
+    client.release();
+  }
 }

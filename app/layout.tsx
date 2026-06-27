@@ -10,6 +10,8 @@
 
 import type { Metadata } from 'next';
 import { getSetting } from '@/lib/settings';
+import { CartProvider } from '@/components/cart/CartProvider';
+import CartButton from '@/components/cart/CartButton';
 import './globals.css';
 
 // `generateMetadata` runs on the server, so it can read from the database.
@@ -30,8 +32,13 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
+      {/* CartProvider makes the cart available to every page; CartButton is the
+          floating "View cart" bar that shows while browsing. */}
       <body className="min-h-screen bg-gray-50 text-gray-900 antialiased">
-        {children}
+        <CartProvider>
+          {children}
+          <CartButton />
+        </CartProvider>
       </body>
     </html>
   );

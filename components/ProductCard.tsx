@@ -3,22 +3,18 @@
 /**
  * components/ProductCard.tsx
  *
- * The reusable product tile used everywhere on the storefront. It shows the
- * image, name, unit, price, struck-through MRP, the auto-calculated discount %,
- * and an Add button.
+ * The reusable product tile used across the storefront. It shows the image,
+ * name, unit, price, struck-through MRP, the auto-calculated discount %, and an
+ * Add control wired to the real cart (lib/cart + CartProvider).
  *
- * It is a CLIENT component because the Add button needs a click handler. The
- * actual cart is built in a later phase (Phase 4), so for now Add just gives the
- * customer visual feedback — clearly marked below so no one mistakes it for a
- * finished cart.
- *
- * Out-of-stock state is driven entirely by DATA (product.stock === 0), never by
- * a hardcoded list: when stock is 0 we grey the card and show "Out of stock".
+ * The Add control becomes a +/- quantity stepper once the item is in the cart.
+ * It never lets the customer pick more than `product.stock`. Out-of-stock state
+ * is driven entirely by DATA (product.stock === 0), never hardcoded.
  */
 
-import { useState } from 'react';
 import type { Product } from '@/lib/types';
 import { formatMoney } from '@/lib/format';
+import { useCart } from './cart/CartProvider';
 
 interface ProductCardProps {
   product: Product;
@@ -26,14 +22,16 @@ interface ProductCardProps {
 }
 
 export default function ProductCard({ product, currencySymbol }: ProductCardProps) {
-  // Local-only feedback for the Add tap until the real cart exists.
-  const [added, setAdded] = useState(false);
+  // Read this product's current quantity and the cart mutators.
+  const { getQty, add, setQty } = useCart();
+  const qty = getQty(product.id);
 
   // Whether this item can be bought right now (data-driven).
   const inStock = product.stock > 0;
-
-  // Only show the MRP + discount when there is a genuine saving to display.
+  // Only show MRP + discount when there is a genuine saving.
   const hasDiscount = product.mrp > product.price && product.discount > 0;
+  // Don't let the stepper exceed available stock.
+  const atStockLimit = qty >= product.stock;
 
   return (
     <div className="relative flex w-36 shrink-0 flex-col rounded-xl border border-gray-200 bg-white p-2 shadow-sm">
@@ -44,8 +42,7 @@ export default function ProductCard({ product, currencySymbol }: ProductCardProp
         </span>
       )}
 
-      {/* Product image (or a neutral placeholder when none is set). We use a
-          plain <img> so any URL — uploaded file or external — just works. */}
+      {/* Product image (or a neutral placeholder when none is set). */}
       <div className="mb-2 flex h-24 items-center justify-center overflow-hidden rounded-lg bg-gray-50">
         {product.image_url ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -75,21 +72,43 @@ export default function ProductCard({ product, currencySymbol }: ProductCardProp
         )}
       </div>
 
-      {/* Add button OR an out-of-stock label, decided by stock data. */}
+      {/* Add button OR a +/- stepper OR an out-of-stock label — chosen by data. */}
       <div className="mt-2">
-        {inStock ? (
-          <button
-            type="button"
-            onClick={() => setAdded(true)}
-            className="w-full rounded-lg border border-emerald-600 bg-emerald-50 py-1 text-xs font-bold text-emerald-700 active:bg-emerald-100"
-          >
-            {/* TODO (Phase 4): wire to the real cart. For now this is feedback only. */}
-            {added ? 'Added ✓' : 'ADD'}
-          </button>
-        ) : (
+        {!inStock ? (
           <span className="block w-full rounded-lg bg-gray-100 py-1 text-center text-xs font-semibold text-gray-400">
             Out of stock
           </span>
+        ) : qty === 0 ? (
+          // Not in cart yet → a single Add button.
+          <button
+            type="button"
+            onClick={() => add(product.id)}
+            className="w-full rounded-lg border border-emerald-600 bg-emerald-50 py-1 text-xs font-bold text-emerald-700 active:bg-emerald-100"
+          >
+            ADD
+          </button>
+        ) : (
+          // Already in cart → quantity stepper, capped at available stock.
+          <div className="flex items-center justify-between rounded-lg bg-emerald-600 text-white">
+            <button
+              type="button"
+              aria-label="Decrease quantity"
+              onClick={() => setQty(product.id, qty - 1)}
+              className="px-3 py-1 text-sm font-bold active:bg-emerald-700"
+            >
+              −
+            </button>
+            <span className="text-sm font-bold">{qty}</span>
+            <button
+              type="button"
+              aria-label="Increase quantity"
+              disabled={atStockLimit}
+              onClick={() => add(product.id)}
+              className="px-3 py-1 text-sm font-bold active:bg-emerald-700 disabled:opacity-40"
+            >
+              +
+            </button>
+          </div>
         )}
       </div>
     </div>

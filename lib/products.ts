@@ -86,6 +86,22 @@ export async function getProducts(
   return rows.map(mapProduct);
 }
 
+/**
+ * Fetch many products by their ids in ONE query (used to price a cart).
+ * Only ACTIVE products are returned — a product the owner has hidden or removed
+ * simply drops out of the cart instead of being orderable. The order of results
+ * is not guaranteed, so callers look items up by id.
+ */
+export async function getProductsByIds(ids: number[]): Promise<Product[]> {
+  if (ids.length === 0) return [];
+  // ANY($1) lets us pass the whole id array as a single safe parameter.
+  const rows = await query<ProductRow>(
+    `SELECT ${PRODUCT_COLUMNS} FROM products WHERE id = ANY($1) AND is_active = TRUE`,
+    [ids],
+  );
+  return rows.map(mapProduct);
+}
+
 // Fetch one product by id (used by the edit screen). Null if not found.
 export async function getProductById(id: number): Promise<Product | null> {
   const row = await queryOne<ProductRow>(
